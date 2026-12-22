@@ -1,0 +1,1914 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RISC-V Pipeline Learning Lab</title>
+<style>
+  :root {
+    --bg: #0e1116;
+    --panel: #161b22;
+    --panel2: #1c232d;
+    --line: #2b3442;
+    --text: #e6edf5;
+    --muted: #8b9bb0;
+    --if: #3d8bfd;
+    --id: #6f7cff;
+    --ex: #c084fc;
+    --mem: #2dd4bf;
+    --wb: #4ade80;
+    --stall: #f59e0b;
+    --bubble: #64748b;
+    --fwd: #22d3ee;
+    --flush: #f43f5e;
+    --struct: #fb7185;
+    --branch: #a78bfa;
+    --ok: #34d399;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.45 "IBM Plex Sans", "Segoe UI", sans-serif; }
+  button, select, input, textarea { font: inherit; color: var(--text); }
+  select { background: #0f141b; border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
+  button {
+    background: #243044; border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 10px; cursor: pointer;
+  }
+  button:hover { border-color: #4b5d78; }
+  button.primary { background: #1d4ed8; border-color: #1d4ed8; }
+  button:disabled { opacity: .45; cursor: default; }
+  .app { display: grid; grid-template-rows: auto 1fr auto; height: 100%; }
+  .top {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    padding: 10px 14px; border-bottom: 1px solid var(--line); background: #12171e;
+  }
+  .brand { font-weight: 700; letter-spacing: .02em; margin-right: 8px; }
+  .cyclebox { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 700; min-width: 110px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .main { display: grid; grid-template-columns: 280px 1fr 300px; min-height: 0; overflow: hidden; }
+  .panel { background: var(--panel); border-right: 1px solid var(--line); min-height: 0; overflow: auto; padding: 12px; }
+  .panel.right { border-right: 0; border-left: 1px solid var(--line); }
+  h2 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  textarea {
+    width: 100%; min-height: 220px; resize: vertical; background: #0f141b; border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px; font-family: "IBM Plex Mono", ui-monospace, monospace;
+  }
+  .center { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: #10151c; }
+  .pipe-wrap { padding: 14px; flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+  .section-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .section-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .section-sub { font-size: 11px; color: var(--muted); }
+
+  /* Current-cycle 5-stage horizontal datapath */
+  .datapath-scroll { overflow-x: auto; padding-bottom: 4px; flex-shrink: 0; }
+  .stages {
+    display: flex; align-items: stretch; gap: 0; position: relative;
+    min-width: 820px; padding: 48px 4px 46px;
+  }
+  #links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 6; }
+  .stage {
+    flex: 1 1 0; min-width: 138px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 9px; position: relative; display: flex; flex-direction: column; gap: 6px;
+    transition: border-color .25s ease, box-shadow .25s ease, background .25s ease;
+    z-index: 2;
+  }
+  .stage.active.IF { border-color: rgba(61,139,253,.75); box-shadow: 0 0 0 1px rgba(61,139,253,.28), 0 6px 20px rgba(61,139,253,.10); }
+  .stage.active.ID { border-color: rgba(111,124,255,.75); box-shadow: 0 0 0 1px rgba(111,124,255,.28), 0 6px 20px rgba(111,124,255,.10); }
+  .stage.active.EX { border-color: rgba(192,132,252,.75); box-shadow: 0 0 0 1px rgba(192,132,252,.28), 0 6px 20px rgba(192,132,252,.10); }
+  .stage.active.MEM { border-color: rgba(45,212,191,.75); box-shadow: 0 0 0 1px rgba(45,212,191,.28), 0 6px 20px rgba(45,212,191,.10); }
+  .stage.active.WB { border-color: rgba(74,222,128,.75); box-shadow: 0 0 0 1px rgba(74,222,128,.28), 0 6px 20px rgba(74,222,128,.10); }
+  .stage.has-stall { border-color: rgba(245,158,11,.9); animation: stageStallGlow 1.3s ease-in-out infinite; }
+  .stage.has-hz { border-color: rgba(245,158,11,.85); animation: stageStallGlow 1.15s ease-in-out infinite; }
+  .stage.has-flush { border-color: rgba(244,63,94,.95); animation: stageFlushFlash .75s ease-out 1, stageFlushGlow 1.2s ease-in-out infinite .75s; }
+  .stage.has-struct { border-color: rgba(251,113,133,.95); animation: stageStructPulse .85s ease-in-out infinite; }
+  .stage.has-fwd { animation: stageFwdGlow 1.5s ease-in-out infinite; }
+  @keyframes stageStallGlow {
+    0%, 100% { box-shadow: 0 0 0 1px rgba(245,158,11,.35), 0 0 12px rgba(245,158,11,.1); }
+    50% { box-shadow: 0 0 0 2px rgba(245,158,11,.75), 0 0 22px rgba(245,158,11,.28); }
+  }
+  @keyframes stageFlushFlash {
+    0% { background: rgba(244,63,94,.32); transform: scale(1.015); }
+    100% { background: var(--panel); transform: scale(1); }
+  }
+  @keyframes stageFlushGlow {
+    0%, 100% { box-shadow: 0 0 0 1px rgba(244,63,94,.45), 0 0 14px rgba(244,63,94,.18); }
+    50% { box-shadow: 0 0 0 2px rgba(244,63,94,.85), 0 0 26px rgba(244,63,94,.38); }
+  }
+  @keyframes stageStructPulse {
+    0%, 100% { box-shadow: 0 0 0 1px rgba(251,113,133,.45), 0 0 10px rgba(251,113,133,.16); }
+    50% { box-shadow: 0 0 0 2px rgba(251,113,133,.95), 0 0 24px rgba(251,113,133,.4); }
+  }
+  @keyframes stageFwdGlow {
+    0%, 100% { box-shadow: 0 0 0 1px rgba(34,211,238,.45), 0 0 12px rgba(34,211,238,.12); }
+    50% { box-shadow: 0 0 0 1.5px rgba(34,211,238,.85), 0 0 22px rgba(34,211,238,.26); }
+  }
+  .stage-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .stage h3 { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .02em; line-height: 1.25; }
+  .stage.IF h3 { color: var(--if); } .stage.ID h3 { color: var(--id); }
+  .stage.EX h3 { color: var(--ex); } .stage.MEM h3 { color: var(--mem); } .stage.WB h3 { color: var(--wb); }
+  .stage-tag {
+    font-size: 9.5px; font-weight: 700; padding: 1px 5px; border-radius: 4px;
+    background: var(--panel2); border: 1px solid var(--line); color: var(--muted); flex-shrink: 0;
+  }
+  .stage-icon-row { display: flex; align-items: center; justify-content: center; min-height: 30px; }
+  .stage-wire-sep {
+    width: 24px; flex: 0 0 24px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    position: relative; z-index: 3;
+  }
+  .stage-wire-sep::before {
+    content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px;
+    background: linear-gradient(90deg, #3b4b63, #526785);
+    transform: translateY(-50%);
+  }
+  .pipe-reg {
+    width: 12px; height: 100%; min-height: 126px; max-height: 196px;
+    background: linear-gradient(180deg, #212a38, #161c26);
+    border: 1.5px solid #4c5f7a; border-radius: 4px;
+    position: relative; display: flex; align-items: center; justify-content: center;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06);
+  }
+  .pipe-reg .reg-lbl {
+    writing-mode: vertical-rl; transform: rotate(180deg);
+    font-family: ui-monospace, monospace; font-size: 8.5px; font-weight: 700;
+    letter-spacing: .06em; color: #9eb0c9; user-select: none;
+  }
+  .pipe-reg::after {
+    content: ""; position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%);
+    width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent;
+    border-bottom: 5px solid #7c93b5;
+  }
+  .pipe-reg.flushed { border-color: var(--flush); background: linear-gradient(180deg, #4b1827, #220d14); animation: pipeRegFlush 1s ease-in-out infinite; }
+  .pipe-reg.flushed .reg-lbl { color: #fda4af; }
+  .pipe-reg.stalled { border-color: var(--stall); background: linear-gradient(180deg, #4a3412, #231a0a); animation: pipeRegStall 1.15s ease-in-out infinite; }
+  .pipe-reg.stalled .reg-lbl { color: #fcd34d; }
+  @keyframes pipeRegFlush {
+    0%, 100% { box-shadow: 0 0 6px rgba(244,63,94,.35); }
+    50% { box-shadow: 0 0 16px rgba(244,63,94,.85); }
+  }
+  @keyframes pipeRegStall {
+    0%, 100% { box-shadow: 0 0 5px rgba(245,158,11,.3); }
+    50% { box-shadow: 0 0 14px rgba(245,158,11,.78); }
+  }
+
+  .card {
+    border-radius: 9px; padding: 7px 8px; border: 1px solid #303c4e; flex: 1;
+    background: #1d2531; cursor: pointer; display: flex; flex-direction: column; gap: 4px;
+    transition: transform .3s ease, opacity .3s ease, background .25s, border-color .25s;
+    animation: stageEnter .32s cubic-bezier(.22,.8,.36,1);
+  }
+  .card:hover { border-color: #5b7294; }
+  .card.selected { outline: 2px solid rgba(56,189,248,.65); outline-offset: 1px; }
+  @keyframes stageEnter { from { opacity: .25; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
+  .card .n { color: var(--muted); font-size: 10px; display: flex; justify-content: space-between; gap: 4px; align-items: center; }
+  .card .asm { font-family: "IBM Plex Mono", ui-monospace, monospace; font-weight: 700; font-size: 11.5px; word-break: break-word; }
+  .card-detail { font-family: ui-monospace, monospace; font-size: 10.5px; color: #c7d5e8; line-height: 1.4; }
+  .card-kv { display: flex; justify-content: space-between; gap: 4px; }
+  .card-kv span:first-child { color: var(--muted); }
+  .sig-row { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
+  .sig {
+    font-family: ui-monospace, monospace; font-size: 9px; padding: 1px 4px; border-radius: 4px;
+    background: #141a23; border: 1px solid #334155; color: #cbd5e1;
+  }
+  .sig.on { background: rgba(61,139,253,.16); border-color: rgba(61,139,253,.5); color: #93c5fd; }
+  .sig.wr { background: rgba(74,222,128,.16); border-color: rgba(74,222,128,.5); color: #86efac; }
+  .sig.mem { background: rgba(45,212,191,.16); border-color: rgba(45,212,191,.5); color: #5eead4; }
+  .sig.ctl { background: rgba(167,139,250,.18); border-color: rgba(167,139,250,.55); color: #ddd6fe; }
+  .sig.fwd { background: rgba(34,211,238,.18); border-color: rgba(34,211,238,.6); color: #67e8f9; }
+  .sig.warn { background: rgba(245,158,11,.2); border-color: rgba(245,158,11,.65); color: #fde68a; }
+  .sig.bad { background: rgba(244,63,94,.22); border-color: rgba(244,63,94,.65); color: #fecdd3; }
+  .sig.ok { background: rgba(52,211,153,.16); border-color: rgba(52,211,153,.5); color: #a7f3d0; }
+  .sig.nop { background: rgba(148,163,184,.15); border-color: #64748b; color: #e2e8f0; }
+
+  .card.stall { background: #36270e; border-color: var(--stall); animation: stallShake .4s ease-in-out 1, stallPulse 1.35s ease-in-out infinite .4s; }
+  @keyframes stallShake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-4px); }
+    40% { transform: translateX(4px); }
+    60% { transform: translateX(-3px); }
+    80% { transform: translateX(2px); }
+  }
+  @keyframes stallPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(245,158,11,.25); }
+    50% { box-shadow: 0 0 0 4px rgba(245,158,11,.18), 0 0 14px rgba(245,158,11,.22); }
+  }
+  .card.bubble {
+    background: repeating-linear-gradient(-45deg, #171e27, #171e27 6px, #242f3e 6px, #242f3e 12px);
+    background-size: 34px 34px;
+    border: 1.5px dashed #f59e0b; color: #cbd5e1;
+    animation: bubbleDrop .42s cubic-bezier(.22,1.25,.36,1), stripeSlide 1.8s linear infinite;
+  }
+  @keyframes bubbleDrop {
+    0% { opacity: 0; transform: translateY(-10px) scale(.92); }
+    65% { opacity: 1; transform: translateY(2px) scale(1.03); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes stripeSlide { from { background-position: 0 0; } to { background-position: 34px 0; } }
+  .card.is-nop { background: #1c2430; border: 1.5px solid #64748b; color: #dbe4f0; }
+  .card.flush {
+    background: #38141f; border-color: var(--flush); position: relative; overflow: hidden;
+    animation: flushOut .65s cubic-bezier(.36,.07,.19,.97) forwards;
+  }
+  .card.flush::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(120deg, transparent 20%, rgba(244,63,94,.32) 50%, transparent 80%);
+    animation: flushSweep .7s ease-out 1 forwards;
+  }
+  @keyframes flushSweep { from { transform: translateX(-110%); } to { transform: translateX(110%); } }
+  .card.flush .asm { text-decoration: line-through; text-decoration-color: rgba(244,63,94,.95); text-decoration-thickness: 2px; }
+  .card.branch-miss { border-color: var(--flush); animation: branchMissShake .48s ease-in-out 1, stageFlushGlow 1.15s ease-in-out infinite .48s; }
+  @keyframes branchMissShake {
+    0%, 100% { transform: translateX(0); }
+    18%, 54% { transform: translateX(-4px); }
+    36%, 72% { transform: translateX(4px); }
+    88% { transform: translateX(-2px); }
+  }
+  .card.branch-ok { border-color: rgba(52,211,153,.75); animation: branchOkPop .45s ease-out 1; }
+  @keyframes branchOkPop {
+    0% { box-shadow: 0 0 0 0 rgba(52,211,153,.55); transform: scale(1); }
+    50% { box-shadow: 0 0 0 5px rgba(52,211,153,.2); transform: scale(1.02); }
+    100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); transform: scale(1); }
+  }
+  .card.struct-hit { border-color: var(--struct); animation: stallShake .38s ease-in-out 1, stageStructPulse .9s ease-in-out infinite .38s; }
+  .card.fwd { box-shadow: 0 0 0 1px var(--fwd) inset; animation: fwdFlash .55s ease-out 1; }
+  @keyframes fwdFlash {
+    0% { box-shadow: 0 0 0 2px rgba(34,211,238,.9), 0 0 20px rgba(34,211,238,.45); }
+    100% { box-shadow: 0 0 0 1px var(--fwd) inset; }
+  }
+  .card.held { outline: 1.5px dashed var(--stall); animation: heldPulse 1.3s ease-in-out infinite; }
+  @keyframes heldPulse { 0%, 100% { outline-color: rgba(245,158,11,.55); } 50% { outline-color: rgba(245,158,11,1); } }
+  .stage-idle {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 11px; border: 1px dashed #293343; border-radius: 9px; padding: 12px 6px;
+  }
+  @keyframes flushOut {
+    0% { transform: translateY(0) scale(1); opacity: 1; box-shadow: 0 0 0 0 rgba(244,63,94,.6); }
+    25% { transform: translateX(-3px) scale(1.01); opacity: 1; box-shadow: 0 0 18px rgba(244,63,94,.55); }
+    50% { transform: translateX(3px); }
+    100% { transform: translateY(6px) scale(.985); opacity: .72; box-shadow: 0 0 8px rgba(244,63,94,.25); }
+  }
+  @keyframes dashFlow { to { stroke-dashoffset: -18; } }
+  .flow-anim { animation: dashFlow .85s linear infinite; }
+  .flow-anim-fast { animation: dashFlow .55s linear infinite; }
+  svg.mini-stage.is-cur { animation: miniCurPop .32s cubic-bezier(.22,1.15,.36,1); }
+  svg.mini-stage.is-bub { animation: miniBubPulse 1.5s ease-in-out infinite; }
+  svg.mini-stage.is-fls { animation: miniFlsShake .4s ease-in-out 1; }
+  @keyframes miniCurPop { from { opacity: .3; transform: scale(.86); } to { opacity: 1; transform: scale(1); } }
+  @keyframes miniBubPulse { 0%, 100% { opacity: .82; } 50% { opacity: 1; } }
+  @keyframes miniFlsShake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 55% { transform: translateX(3px); } 80% { transform: translateX(-1px); } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+  }
+
+  /* Multi-row staggered horizontal pipeline diagram (reference-style) */
+  .diagram-panel {
+    background: #121821; border: 1px solid var(--line); border-radius: 12px;
+    padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;
+  }
+  .diagram-scroll { overflow-x: auto; overflow-y: auto; max-height: 360px; position: relative; padding-bottom: 4px; }
+  .diagram-canvas { position: relative; width: max-content; min-width: 100%; isolation: isolate; }
+  #diagramLinks { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 8; }
+  .diag-grid { display: flex; flex-direction: column; position: relative; }
+  .diag-header { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); margin-bottom: 4px; padding-bottom: 4px; position: sticky; top: 0; background: #121821; z-index: 10; }
+  .diag-label-col {
+    width: 172px; flex: 0 0 172px; position: sticky; left: 0; z-index: 12; align-self: stretch;
+    background: #121821; padding: 0 10px 0 4px; border-right: 1px solid var(--line);
+    box-shadow: 6px 0 14px -4px rgba(0, 0, 0, .65);
+    font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 11px;
+    display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .diag-header .diag-label-col { z-index: 14; }
+  .diag-hdr-cell {
+    width: 112px; flex: 0 0 112px; text-align: center;
+    font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; color: var(--muted);
+    padding: 2px 0; border-radius: 5px;
+  }
+  .diag-hdr-cell.cur { color: #e0f2fe; background: rgba(61,139,253,.22); border: 1px solid rgba(61,139,253,.45); }
+  .diag-row {
+    display: flex; align-items: stretch; min-height: 58px; cursor: pointer;
+    border-radius: 6px; transition: background .15s;
+  }
+  .diag-row:hover { background: rgba(148,163,184,.06); }
+  .diag-row:hover .diag-label-col { background: #192230; }
+  .diag-row.selected .diag-label-col { background: #1c2839; color: #f0f9ff; }
+  .diag-row.is-bubble-row .diag-label-col { color: #fbbf24; font-style: italic; }
+  .diag-row.is-nop-row .diag-label-col { color: #94a3b8; }
+  .diag-row.is-flushed-row .diag-label-col { color: #fda4af; text-decoration: line-through; }
+  .diag-cell {
+    width: 112px; flex: 0 0 112px; height: 58px; display: flex; align-items: center; justify-content: center;
+    position: relative; padding: 0;
+  }
+  .diag-cell.cur { background: rgba(61,139,253,.06); }
+  .diag-cell svg { display: block; overflow: visible; }
+  .diag-empty-msg { color: var(--muted); font-size: 12px; padding: 14px 8px; }
+  .diag-badge {
+    font-size: 9px; font-weight: 700; padding: 1px 4px; border-radius: 3px;
+    text-transform: uppercase; letter-spacing: .04em; flex-shrink: 0;
+  }
+  .diag-badge.nop { background: rgba(100,116,139,.25); border: 1px solid #64748b; color: #e2e8f0; }
+  .diag-badge.bub { background: rgba(245,158,11,.2); border: 1px dashed #f59e0b; color: #fde68a; }
+  .diag-badge.fls { background: rgba(244,63,94,.22); border: 1px solid #f43f5e; color: #fecdd3; }
+  .diag-badge.stl { background: rgba(245,158,11,.22); border: 1px solid #f59e0b; color: #fde68a; }
+  .diag-row-num { color: var(--muted); font-size: 10px; min-width: 18px; }
+  .diag-asm { overflow: hidden; text-overflow: ellipsis; }
+
+  .banner { margin-top: 2px; padding: 8px 10px; border-radius: 8px; display: none; font-weight: 500; }
+  .banner.show { display: block; animation: bannerIn .32s cubic-bezier(.22,.8,.36,1); }
+  @keyframes bannerIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+  .banner.flush { background: #3a1520; color: #fecdd3; border: 1px solid rgba(244,63,94,.55); border-left: 4px solid var(--flush); box-shadow: 0 0 16px rgba(244,63,94,.2); }
+  .banner.stall { background: #3a2a10; color: #fde68a; border: 1px solid rgba(245,158,11,.55); border-left: 4px solid var(--stall); box-shadow: 0 0 16px rgba(245,158,11,.16); }
+  .banner.struct { background: #3a1820; color: #fecdd3; border: 1px solid rgba(251,113,133,.55); border-left: 4px solid var(--struct); box-shadow: 0 0 16px rgba(251,113,133,.2); }
+  .explain { margin: 0 14px 10px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .fwdline { margin-top: 2px; color: var(--fwd); font-family: ui-monospace, monospace; white-space: pre-line; font-size: 12px; }
+  .bottom {
+    position: relative; display: flex; flex-direction: column;
+    border-top: 1px solid var(--line); background: #12171e;
+    height: 240px; min-height: 110px; max-height: 82vh; overflow: hidden;
+  }
+  .bottom.floating {
+    position: fixed; z-index: 50; border: 1px solid #3c4a60; border-radius: 12px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .55);
+    min-width: 280px; min-height: 130px; max-height: none;
+  }
+  .bottom-resizer { height: 6px; flex-shrink: 0; cursor: ns-resize; touch-action: none; position: relative; }
+  .bottom-resizer::after {
+    content: ""; position: absolute; left: 50%; top: 2px; transform: translateX(-50%);
+    width: 44px; height: 2px; border-radius: 2px; background: var(--line); transition: background .15s;
+  }
+  .bottom-resizer:hover::after, .bottom-resizer.active::after { background: var(--if); }
+  .bottom.floating .bottom-resizer { display: none; }
+  .bottom-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 5px 12px; border-bottom: 1px solid var(--line); background: #161c25;
+    cursor: grab; user-select: none; touch-action: none; flex-shrink: 0;
+  }
+  .bottom-head:active { cursor: grabbing; }
+  .bottom-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+  .bottom-actions button { padding: 2px 8px; font-size: 11px; border-radius: 6px; }
+  .bottom-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px; }
+  .table-wrap { overflow: auto; }
+  .bottom-corner {
+    display: none; position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px;
+    cursor: nwse-resize; touch-action: none;
+    background: linear-gradient(-45deg, transparent 22%, var(--muted) 22%, var(--muted) 31%, transparent 31%, transparent 45%, var(--muted) 45%, var(--muted) 54%, transparent 54%, transparent 68%, var(--muted) 68%, var(--muted) 77%, transparent 77%);
+    opacity: .65;
+  }
+  .bottom-corner:hover { opacity: 1; }
+  .bottom.floating .bottom-corner { display: block; }
+  table { border-collapse: collapse; width: max-content; min-width: 100%; font-family: ui-monospace, monospace; font-size: 12px; }
+  th, td { border: 1px solid var(--line); padding: 4px 6px; text-align: center; }
+  th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: #12171e; }
+  td.name { text-align: left; cursor: pointer; white-space: nowrap; }
+  td.IF { color: var(--if); } td.ID { color: var(--id); } td.EX { color: var(--ex); }
+  td.MEM { color: var(--mem); } td.WB { color: var(--wb); }
+  td.STALL { background: #3a2a10; color: var(--stall); font-weight: 700; }
+  td.FLUSH { background: #3a1520; color: var(--flush); font-weight: 700; }
+  td.FWD { box-shadow: inset 0 -2px 0 var(--fwd); }
+  .stats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-width: 92px; }
+  .stat b { display: block; font-size: 15px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; color: var(--muted); }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
+  .kv { display: grid; grid-template-columns: 110px 1fr; gap: 3px 8px; margin-bottom: 10px; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .regs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; font-family: ui-monospace, monospace; }
+  .muted { color: var(--muted); }
+  .cfg { display: grid; gap: 6px; margin-top: 8px; }
+  label.row { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  @media (max-width: 1100px) {
+    .main { grid-template-columns: 1fr; grid-auto-rows: max-content; overflow: auto; }
+    .panel, .panel.right { border: 0; border-bottom: 1px solid var(--line); max-height: 36vh; }
+    .center { overflow: visible; border-bottom: 1px solid var(--line); }
+    .pipe-wrap { overflow: visible; }
+    .stages { min-width: 780px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div class="brand">RISC-V Pipeline Lab</div>
+    <div class="cyclebox">Cycle <span id="cycleNum">0</span></div>
+    <div class="controls">
+      <button class="primary" id="btnPlay">Play / Resume</button>
+      <button id="btnPause">Pause</button>
+      <button id="btnStep">Next cycle</button>
+      <button id="btnPrev">Previous cycle</button>
+      <button id="btnReset">Reset</button>
+      <label class="muted">Speed <input id="speed" type="range" min="1" max="8" value="3" /></label>
+      <button id="btnAssemble">Load program</button>
+    </div>
+  </div>
+
+  <div class="main">
+    <aside class="panel">
+      <h2>Assembly editor</h2>
+      <textarea id="src" placeholder="Type RISC-V instructions, one per line...&#10;Example:&#10;addi x1, x0, 5&#10;add  x2, x1, x1" spellcheck="false"></textarea>
+      <div class="muted" style="margin-top:6px">Enter one instruction per line, then click <b>Load program</b>.<br>Supported: add, sub, and, or, xor, slt, addi, andi, ori, xori, lw, sw, beq, bne, blt, bge, jal, jalr, j, nop (labels &amp; # comments supported).</div>
+      <h2 style="margin-top:12px">Initial registers</h2>
+      <div class="muted">Example: x2=5 x3=7</div>
+      <input id="initRegs" style="width:100%;margin-top:4px;background:#0f141b;border:1px solid var(--line);border-radius:8px;padding:6px" />
+    </aside>
+
+    <section class="center">
+      <div class="pipe-wrap">
+        <div class="legend">
+          <span><i class="sw" style="background:var(--if)"></i>IM (IF)</span>
+          <span><i class="sw" style="background:var(--id)"></i>Decoder (ID)</span>
+          <span><i class="sw" style="background:var(--ex)"></i>ALU (EX)</span>
+          <span><i class="sw" style="background:var(--mem)"></i>Data Mem (MEM)</span>
+          <span><i class="sw" style="background:var(--wb)"></i>Reg File (WB)</span>
+          <span><i class="sw" style="background:var(--stall)"></i>Stall</span>
+          <span><i class="sw" style="background:transparent;border:1.5px dashed #f59e0b"></i>Bubble</span>
+          <span><i class="sw" style="background:#334155;border:1px solid #94a3b8"></i>NOP</span>
+          <span><i class="sw" style="background:var(--fwd)"></i>Forward</span>
+          <span><i class="sw" style="background:var(--flush)"></i>Flush</span>
+          <span><i class="sw" style="background:var(--struct)"></i>Structural</span>
+        </div>
+        <div class="section-bar">
+          <span class="section-title">Active Cycle Datapath · IM → Decoder → ALU → Data Memory → Register File</span>
+          <span class="section-sub" id="datapathMeta">Cycle 0</span>
+        </div>
+        <div class="datapath-scroll">
+          <div class="stages" id="stages"><svg id="links" aria-hidden="true"></svg></div>
+        </div>
+        <div class="banner stall" id="stallBanner"></div>
+        <div class="banner flush" id="flushBanner"></div>
+        <div class="banner struct" id="structBanner"></div>
+        <div class="fwdline" id="fwdLine"></div>
+        <div class="diagram-panel" id="diagramPanel">
+          <div class="section-bar">
+            <span class="section-title">Multi-Cycle Pipeline Flow (Staggered Instruction View)</span>
+            <span class="section-sub" id="diagramMeta">Step or play to view instruction rows</span>
+          </div>
+          <div class="diagram-scroll" id="diagramScroll">
+            <div class="diagram-canvas" id="diagramCanvas">
+              <svg id="diagramLinks" aria-hidden="true"></svg>
+              <div class="diag-grid" id="diagramGrid"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="explain" id="explain">Load a program, then step or play. Every event comes from the cycle-accurate pipeline.</div>
+    </section>
+
+    <aside class="panel right">
+      <h2>Processor configuration</h2>
+      <div class="cfg">
+        <label class="row">Pipeline <span>5-stage IF–WB</span></label>
+        <label class="row">Forwarding
+          <select id="cfgFwd"><option value="1">Enabled</option><option value="0">Disabled</option></select>
+        </label>
+        <label class="row">Hazard detection
+          <select id="cfgHz"><option value="1">Enabled</option><option value="0">Disabled</option></select>
+        </label>
+        <label class="row">Memory
+          <select id="cfgMem"><option value="0">Separate I/D</option><option value="1">Shared single-port</option></select>
+        </label>
+        <button id="btnCompare">Compare forwarding on/off</button>
+        <div class="muted" id="compareOut"></div>
+      </div>
+
+      <h2 style="margin-top:14px">Instruction inspector</h2>
+      <div id="inspector" class="muted">Click an instruction in the pipeline or table.</div>
+
+      <h2 style="margin-top:14px">Hazard detector</h2>
+      <div id="hazards" class="muted">No hazard in the current cycle.</div>
+
+      
+  </div>
+
+  <div class="bottom" id="bottomPanel">
+    <div class="bottom-resizer" id="bottomResizer" title="Drag up or down to resize"></div>
+    <div class="bottom-head" id="bottomHead" title="Drag to move panel">
+      <span class="bottom-title">Stats &amp; Execution Table</span>
+      <span class="bottom-actions">
+        <button id="btnToggleDock" type="button">Pop out</button>
+      </span>
+    </div>
+    <div class="bottom-body">
+      <div class="stats" id="stats"></div>
+      <div class="table-wrap"><table id="table"></table></div>
+    </div>
+    <div class="bottom-corner" id="bottomCorner" title="Drag corner to resize"></div>
+  </div>
+</div>
+
+<script>
+const DEFAULT_PROGRAM = `addi x2, x0, 5
+addi x3, x0, 7
+add  x1, x2, x3
+sub  x4, x1, x2
+and  x6, x4, x3
+sw   x6, 0(x0)
+lw   x7, 0(x0)
+add  x8, x7, x1
+beq  x8, x0, skip
+addi x9, x0, 1
+addi x10, x0, 2
+skip:
+add  x11, x9, x10`;
+
+const ABI = {zero:0,ra:1,sp:2,gp:3,tp:4,t0:5,t1:6,t2:7,s0:8,fp:8,s1:9,a0:10,a1:11,a2:12,a3:13,a4:14,a5:15,a6:16,a7:17,s2:18,s3:19,s4:20,s5:21,s6:22,s7:23,s8:24,s9:25,s10:26,s11:27,t3:28,t4:29,t5:30,t6:31};
+const STAGES = ["IF","ID","EX","MEM","WB"];
+
+function regNum(tok) {
+  if (!tok) return -1;
+  const t = tok.toLowerCase();
+  if (/^x\d+$/.test(t)) { const n = +t.slice(1); return n>=0 && n<=31 ? n : -1; }
+  return (t in ABI) ? ABI[t] : -1;
+}
+function parseImm(s) {
+  if (s == null || s === "") return null;
+  if (!/^[-+]?(0x[0-9a-f]+|\d+)$/i.test(s)) return null;
+  return parseInt(s, 0) | 0;
+}
+function tokens(line) {
+  return line.replace(/[(),]/g, " ").trim().split(/\s+/).filter(Boolean);
+}
+
+function assemble(src) {
+  const labels = {};
+  const pending = [];
+  for (let raw of src.split(/\n/)) {
+    raw = raw.replace(/#.*/," ").trim();
+    if (!raw) continue;
+    let lab = "";
+    const c = raw.indexOf(":");
+    if (c >= 0) { lab = raw.slice(0,c).trim().toLowerCase(); raw = raw.slice(c+1).trim(); }
+    pending.push({lab, text: raw});
+  }
+  let addr = 0;
+  for (const p of pending) {
+    if (p.lab) {
+      if (labels[p.lab] != null) return {error: "Duplicate label " + p.lab};
+      labels[p.lab] = addr;
+    }
+    if (p.text) addr += 4;
+  }
+  const insts = [], addrIndex = {};
+  addr = 0;
+  for (const p of pending) {
+    if (!p.text) continue;
+    const t = tokens(p.text);
+    const op = t[0].toUpperCase();
+    const a = {addr, text: p.text, name: op, op, rd:-1, rs1:-1, rs2:-1, imm:0,
+               writesRd:false, isLoad:false, isStore:false, isBranch:false, isJump:false, isMem:false};
+    const R = (i) => regNum(t[i]);
+    const target = (i) => {
+      if (t[i] == null) return false;
+      const lab = t[i].toLowerCase();
+      if (labels[lab] != null) { a.imm = labels[lab] - addr; return true; }
+      const imm = parseImm(t[i]);
+      if (imm == null) return false;
+      a.imm = imm; return true;
+    };
+    let ok = true;
+    if (op === "NOP") { a.op = "ADDI"; a.name = "NOP"; a.rd = 0; a.rs1 = 0; }
+    else if (["ADD","SUB","AND","OR","XOR","SLT"].includes(op)) {
+      a.rd=R(1); a.rs1=R(2); a.rs2=R(3); ok = a.rd>=0 && a.rs1>=0 && a.rs2>=0; a.writesRd = a.rd>0;
+    } else if (["ADDI","ANDI","ORI","XORI"].includes(op)) {
+      a.rd=R(1); a.rs1=R(2); a.imm=parseImm(t[3]); ok = a.rd>=0 && a.rs1>=0 && a.imm!=null; a.writesRd = a.rd>0;
+    } else if (op === "LW") {
+      a.rd=R(1); a.imm=parseImm(t[2]); a.rs1=R(3); ok = a.rd>=0 && a.rs1>=0 && a.imm!=null;
+      a.writesRd = a.rd>0; a.isLoad = a.isMem = true;
+    } else if (op === "SW") {
+      a.rs2=R(1); a.imm=parseImm(t[2]); a.rs1=R(3); ok = a.rs2>=0 && a.rs1>=0 && a.imm!=null;
+      a.isStore = a.isMem = true;
+    } else if (["BEQ","BNE","BLT","BGE"].includes(op)) {
+      a.rs1=R(1); a.rs2=R(2); ok = a.rs1>=0 && a.rs2>=0 && target(3); a.isBranch = true;
+    } else if (op === "JAL") {
+      if (t.length === 2) { a.rd = 1; ok = target(1); }
+      else { a.rd=R(1); ok = a.rd>=0 && target(2); }
+      a.writesRd = a.rd>0; a.isJump = true;
+    } else if (op === "J") {
+      a.op = "JAL"; a.rd = 0; ok = target(1); a.isJump = true;
+    } else if (op === "JALR") {
+      a.rd=R(1);
+      if (R(2) >= 0 && parseImm(t[3]) != null) { a.rs1=R(2); a.imm=parseImm(t[3]); }
+      else { a.imm=parseImm(t[2]); a.rs1=R(3); }
+      ok = a.rd>=0 && a.rs1>=0 && a.imm!=null; a.writesRd = a.rd>0; a.isJump = true;
+    } else return {error: "Unsupported instruction: " + p.text};
+    if (!ok) return {error: "Could not parse: " + p.text};
+    addrIndex[addr] = insts.length;
+    insts.push(a);
+    addr += 4;
+  }
+  return {insts, labels, addrIndex};
+}
+
+function emptySlot() { return {valid:false, inst:null, rs1v:0, rs2v:0, alu:0, wbData:0, memData:0}; }
+function cloneSlot(s) { return JSON.parse(JSON.stringify(s)); }
+
+class PipelineCPU {
+  constructor() { this.resetEmpty(); }
+  resetEmpty() {
+    this.cfg = {forwarding:true, hazardDetection:true, sharedMemory:false};
+    this.prog = {insts:[], addrIndex:{}};
+    this.regs = Array(32).fill(0);
+    this.init = Array(32).fill(0);
+    this.dmem = Array(256).fill(0);
+    this.pc = 0; this.cycle = 0; this.nextUid = 1; this.fetchCount = 0; this.halted = false;
+    this.IFID = emptySlot(); this.IDEX = emptySlot(); this.EXMEM = emptySlot(); this.MEMWB = emptySlot();
+    this.stats = this.zeroStats();
+    this.history = [];
+    this.live = {};
+    this.explain = "Load a program and step the clock.";
+  }
+  zeroStats() {
+    return {instructions:0, cycles:0, stalls:0, bubbles:0, dataHazards:0, structuralHazards:0,
+            controlHazards:0, predictions:0, correctPred:0, incorrectPred:0, flushes:0, forwards:0, retired:0};
+  }
+  reset(prog, cfg, init) {
+    this.resetEmpty();
+    this.prog = prog; this.cfg = {...cfg};
+    this.init = init.slice(); this.regs = init.slice(); this.regs[0] = 0;
+    this.explain = "Processor reset. PC = 0x0. Press step or play to fetch the first instruction.";
+    this.history.push(this.snapshot(this.explain));
+  }
+  writes(s) { return s.valid && s.inst && !s.inst.bubble && !s.inst.flushed && s.inst.a.writesRd && s.inst.a.rd > 0; }
+  pipelineEmpty() { return !this.IFID.valid && !this.IDEX.valid && !this.EXMEM.valid && !this.MEMWB.valid; }
+  done() { return this.halted || (this.pc >= this.prog.insts.length*4 && this.pipelineEmpty() && this.cycle > 0); }
+  memRead(addr) { const i = (addr>>>2); return i < this.dmem.length ? this.dmem[i] : 0; }
+  memWrite(addr, v) { const i = (addr>>>2); if (i < this.dmem.length) this.dmem[i] = v|0; }
+  snapshot(explain, rec) {
+    return rec || {cycle:this.cycle, pc:this.pc, regs:this.regs.slice(), stages:[emptySlot(),emptySlot(),emptySlot(),emptySlot(),emptySlot()],
+                   hazards:[], forwards:[], stall:false, dataStall:false, structuralStall:false, flush:false, flushInfo:{flushed:[]}, explain};
+  }
+  fetchOne(dst) {
+    dst.valid = false; dst.inst = null;
+    const idx = this.prog.addrIndex[this.pc];
+    if (idx == null) return;
+    const a = this.prog.insts[idx];
+    const inst = {uid:this.nextUid++, number:++this.fetchCount, a, bubble:false, flushed:false, stalled:false,
+                  status:"running", stallReasons:[], forwards:[], hazards:[], firstCycle:this.cycle+1};
+    dst.valid = true; dst.inst = inst;
+    this.live[inst.uid] = inst;
+    this.stats.instructions++;
+    this.pc += 4;
+  }
+  step() {
+    if (this.done()) {
+      this.halted = true;
+      this.explain = "Program complete. All instructions have left the pipeline.";
+      if (this.history.length) this.history[this.history.length-1].explain = this.explain;
+      return false;
+    }
+    const rec = {cycle:this.cycle+1, hazards:[], forwards:[], stall:false, dataStall:false, structuralStall:false,
+                 flush:false, flushInfo:{flushed:[], control:"", correctPc:0, wrongPc:0}, stages:[]};
+    const startWB = cloneSlot(this.MEMWB), startMEM = cloneSlot(this.EXMEM), startEX = cloneSlot(this.IDEX), startID = cloneSlot(this.IFID);
+    let startIF = emptySlot();
+    if (startID.valid && startID.inst) startID.inst.stalled = false;
+    if (this.IFID.valid && this.IFID.inst) this.IFID.inst.stalled = false;
+
+    if (this.MEMWB.valid && this.MEMWB.inst && !this.MEMWB.inst.bubble && !this.MEMWB.inst.flushed) {
+      if (this.MEMWB.inst.a.writesRd && this.MEMWB.inst.a.rd > 0) this.regs[this.MEMWB.inst.a.rd] = this.MEMWB.wbData|0;
+      this.regs[0] = 0;
+      this.stats.retired++;
+      this.live[this.MEMWB.inst.uid].status = "retired";
+    }
+
+    let nextMEMWB = emptySlot();
+    if (this.EXMEM.valid) {
+      nextMEMWB = cloneSlot(this.EXMEM);
+      if (this.EXMEM.inst && !this.EXMEM.inst.bubble && !this.EXMEM.inst.flushed) {
+        if (this.EXMEM.inst.a.isLoad) {
+          nextMEMWB.memData = this.memRead(this.EXMEM.alu>>>0);
+          nextMEMWB.wbData = nextMEMWB.memData;
+        } else if (this.EXMEM.inst.a.isStore) {
+          let storeVal = this.EXMEM.rs2v;
+          if (this.cfg.forwarding && this.writes(this.MEMWB) && this.EXMEM.inst.a.rs2 === this.MEMWB.inst.a.rd) {
+            storeVal = this.MEMWB.wbData;
+            nextMEMWB.rs2v = storeVal;
+            rec.forwards.push({from:"MEM/WB", to:"MEM", reg:"x"+this.EXMEM.inst.a.rs2, value:storeVal,
+              producer:this.MEMWB.inst.a.text, consumer:this.EXMEM.inst.a.text,
+              producerUid:this.MEMWB.inst.uid, consumerUid:this.EXMEM.inst.uid});
+          }
+          this.memWrite(this.EXMEM.alu>>>0, storeVal);
+          nextMEMWB.wbData = this.EXMEM.alu;
+        } else nextMEMWB.wbData = this.EXMEM.alu;
+      }
+      nextMEMWB.valid = true;
+    }
+
+    let nextEXMEM = emptySlot();
+    let doFlush = false, flushTarget = 0;
+    if (this.IDEX.valid) {
+      nextEXMEM = cloneSlot(this.IDEX);
+      if (this.IDEX.inst && !this.IDEX.inst.bubble && !this.IDEX.inst.flushed) {
+        let a = this.IDEX.rs1v, b = this.IDEX.rs2v;
+        if (this.cfg.forwarding) {
+          const tryFwd = (rs, which) => {
+            if (rs <= 0) return null;
+            if (this.writes(this.EXMEM) && this.EXMEM.inst.a.rd === rs && !this.EXMEM.inst.a.isLoad) {
+              rec.forwards.push({from:"EX/MEM", to:"EX", reg:"x"+rs, value:this.EXMEM.alu,
+                producer:this.EXMEM.inst.a.text, consumer:this.IDEX.inst.a.text,
+                producerUid:this.EXMEM.inst.uid, consumerUid:this.IDEX.inst.uid});
+              this.live[this.IDEX.inst.uid].forwards.push("x"+rs+" from "+this.EXMEM.inst.a.text+" via EX/MEM");
+              return this.EXMEM.alu;
+            }
+            if (this.writes(this.MEMWB) && this.MEMWB.inst.a.rd === rs) {
+              rec.forwards.push({from:"MEM/WB", to:"EX", reg:"x"+rs, value:this.MEMWB.wbData,
+                producer:this.MEMWB.inst.a.text, consumer:this.IDEX.inst.a.text,
+                producerUid:this.MEMWB.inst.uid, consumerUid:this.IDEX.inst.uid});
+              this.live[this.IDEX.inst.uid].forwards.push("x"+rs+" from "+this.MEMWB.inst.a.text+" via MEM/WB");
+              return this.MEMWB.wbData;
+            }
+            return null;
+          };
+          const fa = tryFwd(this.IDEX.inst.a.rs1); if (fa != null) a = fa;
+          const fb = tryFwd(this.IDEX.inst.a.rs2); if (fb != null) b = fb;
+        }
+        nextEXMEM.rs1v = a; nextEXMEM.rs2v = b;
+        const ins = this.IDEX.inst.a;
+        let alu = 0, taken = false, target = ins.addr + 4;
+        switch (ins.op) {
+          case "ADD": alu = a+b; break; case "SUB": alu = a-b; break;
+          case "AND": alu = a&b; break; case "OR": alu = a|b; break;
+          case "XOR": alu = a^b; break; case "SLT": alu = a<b ? 1 : 0; break;
+          case "ADDI": alu = a+ins.imm; break; case "ANDI": alu = a&ins.imm; break;
+          case "ORI": alu = a|ins.imm; break; case "XORI": alu = a^ins.imm; break;
+          case "LW": case "SW": alu = a+ins.imm; break;
+          case "BEQ": taken = a===b; break; case "BNE": taken = a!==b; break;
+          case "BLT": taken = a<b; break; case "BGE": taken = a>=b; break;
+          case "JAL": case "J": taken = true; alu = ins.addr+4; break;
+          case "JALR": taken = true; alu = ins.addr+4; break;
+        }
+        if (ins.isBranch || ins.op === "JAL") target = (ins.addr + ins.imm) >>> 0;
+        if (ins.op === "JALR") target = ((a + ins.imm) & ~1) >>> 0;
+        nextEXMEM.alu = alu|0; nextEXMEM.branchTaken = taken; nextEXMEM.branchTarget = target; nextEXMEM.predictedTaken = false;
+        if (ins.isBranch || ins.isJump) {
+          this.stats.predictions++; this.stats.controlHazards++;
+          const correct = !taken;
+          if (correct) this.stats.correctPred++; else this.stats.incorrectPred++;
+          rec.hazards.push({kind:"CONTROL", producer:ins.text, consumer:"", reg:"", stage:"EX",
+            producerUid:this.IDEX.inst.uid, consumerUid:0,
+            explain:(ins.isJump?"Jump":"Branch")+" "+ins.text+" resolved in EX: "+(taken?"TAKEN":"NOT taken")+
+                    ". Predicted NOT taken. "+(correct?"Prediction correct.":"MISPREDICT.")+
+                    " Target 0x"+target.toString(16)+"."});
+          this.live[this.IDEX.inst.uid].hazards.push(rec.hazards[rec.hazards.length-1].explain);
+          if (taken) { doFlush = true; flushTarget = target; rec.flushInfo.control = ins.text; rec.flushInfo.correctPc = target; }
+        }
+      }
+      nextEXMEM.valid = true;
+    }
+
+    let dataStall = false, dataHz = null;
+    if (this.IFID.valid && this.IFID.inst && !this.IFID.inst.bubble && this.cfg.hazardDetection) {
+      const rs1 = this.IFID.inst.a.rs1, rs2 = this.IFID.inst.a.rs2;
+      const depends = (rd) => rd > 0 && (rs1 === rd || rs2 === rd);
+      const note = (prod, stg) => {
+        dataHz = {kind: prod.inst.a.isLoad ? "LOAD-USE" : "RAW", producer: prod.inst.a.text, consumer: this.IFID.inst.a.text,
+          reg: "x"+prod.inst.a.rd, stage:"ID", producerUid: prod.inst.uid, consumerUid: this.IFID.inst.uid,
+          explain: this.IFID.inst.a.text+" requires x"+prod.inst.a.rd+", which is currently being generated by "+prod.inst.a.text+" (producer is in "+stg+")."};
+        rec.hazards.push(dataHz);
+        this.live[this.IFID.inst.uid].hazards.push(dataHz.explain);
+      };
+      if (this.cfg.forwarding) {
+        if (this.writes(this.IDEX) && this.IDEX.inst.a.isLoad && depends(this.IDEX.inst.a.rd)) {
+          dataStall = true; note(this.IDEX, "EX"); this.stats.dataHazards++;
+        }
+      } else {
+        if (this.writes(this.IDEX) && depends(this.IDEX.inst.a.rd)) { dataStall = true; note(this.IDEX, "EX"); this.stats.dataHazards++; }
+        else if (this.writes(this.EXMEM) && depends(this.EXMEM.inst.a.rd)) { dataStall = true; note(this.EXMEM, "MEM"); this.stats.dataHazards++; }
+      }
+    }
+
+    let structuralStall = false;
+    const memBusy = this.EXMEM.valid && this.EXMEM.inst && !this.EXMEM.inst.bubble && this.EXMEM.inst.a.isMem;
+    if (this.cfg.sharedMemory && memBusy) {
+      structuralStall = true; this.stats.structuralHazards++;
+      rec.hazards.push({kind:"STRUCTURAL", producer:this.EXMEM.inst.a.text, consumer:"instruction fetch", reg:"", stage:"IF/MEM",
+        producerUid:this.EXMEM.inst.uid, consumerUid:0,
+        explain:"RESOURCE CONFLICT: instruction fetch and data memory access both need the single shared memory this cycle. Fetch is stalled."});
+    }
+
+    rec.dataStall = dataStall; rec.structuralStall = structuralStall; rec.stall = dataStall || structuralStall;
+    if (dataStall) this.stats.stalls++;
+    if (structuralStall) this.stats.stalls++;
+
+    let nextIFID = cloneSlot(this.IFID), nextIDEX = emptySlot();
+    if (doFlush) {
+      rec.flush = true; this.stats.flushes++;
+      if (!structuralStall) this.fetchOne(startIF);
+      const squash = (s) => {
+        if (s.valid && s.inst && !s.inst.bubble) {
+          s.inst.flushed = true; s.inst.status = "flushed";
+          if (this.live[s.inst.uid]) { this.live[s.inst.uid].flushed = true; this.live[s.inst.uid].status = "flushed"; }
+          rec.flushInfo.flushed.push(s.inst.a.text);
+        }
+      };
+      squash(startID); squash(startIF);
+      nextIFID = emptySlot(); nextIDEX = emptySlot();
+      rec.flushInfo.wrongPc = startIF.valid ? startIF.inst.a.addr : this.pc;
+      this.pc = flushTarget;
+    } else if (dataStall) {
+      nextIDEX = {valid:true, inst:{uid:this.nextUid++, number:0, bubble:true, flushed:false, stalled:false, status:"bubble",
+        a:{text:"bubble", name:"BUBBLE", addr:0}, stallReasons:[], forwards:[], hazards:[]}, rs1v:0, rs2v:0, alu:0, wbData:0};
+      this.stats.bubbles++;
+      if (this.IFID.valid && this.IFID.inst) {
+        nextIFID.inst.stalled = true; nextIFID.inst.status = "stalled";
+        this.live[this.IFID.inst.uid].stalled = true;
+        this.live[this.IFID.inst.uid].status = "stalled";
+        this.live[this.IFID.inst.uid].stallReasons.push("Cycle "+(this.cycle+1)+": "+(dataHz?dataHz.explain:""));
+      }
+      const idx = this.prog.addrIndex[this.pc];
+      if (idx != null) {
+        startIF = {valid:true, inst:{uid:0, number:0, bubble:false, flushed:false, stalled:true, status:"held",
+          a:this.prog.insts[idx], stallReasons:[], forwards:[], hazards:[]}};
+      }
+      if (startID.inst) { startID.inst.stalled = true; startID.inst.status = "stalled"; }
+    } else {
+      nextIDEX = emptySlot();
+      if (this.IFID.valid) {
+        nextIDEX = cloneSlot(this.IFID); nextIDEX.valid = true;
+        if (this.IFID.inst && !this.IFID.inst.bubble) {
+          nextIDEX.rs1v = this.IFID.inst.a.rs1 >= 0 ? this.regs[this.IFID.inst.a.rs1] : 0;
+          nextIDEX.rs2v = this.IFID.inst.a.rs2 >= 0 ? this.regs[this.IFID.inst.a.rs2] : 0;
+          nextIDEX.inst.stalled = false; nextIDEX.inst.status = "running";
+        }
+      }
+      nextIFID = emptySlot();
+      if (structuralStall) {
+        nextIFID = {valid:true, inst:{uid:this.nextUid++, number:0, bubble:true, flushed:false, stalled:false, status:"bubble",
+          a:{text:"bubble", name:"BUBBLE"}, stallReasons:[], forwards:[], hazards:[]}};
+        this.stats.bubbles++;
+        startIF = cloneSlot(nextIFID);
+      } else {
+        this.fetchOne(nextIFID);
+        startIF = cloneSlot(nextIFID);
+      }
+    }
+
+    this.IFID = nextIFID; this.IDEX = nextIDEX; this.EXMEM = nextEXMEM; this.MEMWB = nextMEMWB;
+    this.cycle++; this.stats.cycles = this.cycle; this.stats.forwards += rec.forwards.length;
+    rec.stages = [startIF, startID, startEX, startMEM, startWB];
+    if (dataStall && rec.stages[1].valid && rec.stages[1].inst) rec.stages[1].inst.stalled = true;
+    rec.pc = this.pc; rec.regs = this.regs.slice();
+    rec.explain = this.buildExplain(rec);
+    this.explain = rec.explain;
+    this.history.push(rec);
+    if (this.done()) this.halted = true;
+    return true;
+  }
+  buildExplain(rec) {
+    if (rec.flush) {
+      return "FLUSH: The prediction was incorrect. Instructions fetched from the wrong execution path are being invalidated. PC redirected to 0x"+
+        rec.flushInfo.correctPc.toString(16)+". Flushed: "+(rec.flushInfo.flushed.join("; ") || "none")+".";
+    }
+    const raw = rec.hazards.find(h => h.kind==="RAW" || h.kind==="LOAD-USE");
+    if (rec.dataStall && raw) {
+      return (raw.kind==="LOAD-USE"?"LOAD-USE HAZARD: ":"DATA HAZARD: ")+raw.explain+
+        " STALL: The processor cannot safely advance this instruction because the required data is not yet available.";
+    }
+    if (rec.structuralStall) return "STRUCTURAL HAZARD: "+rec.hazards.find(h=>h.kind==="STRUCTURAL").explain;
+    const ctl = rec.hazards.find(h => h.kind==="CONTROL");
+    if (ctl) return "BRANCH PREDICTION: The processor predicts that the branch will not be taken and continues fetching sequential instructions. "+ctl.explain;
+    if (rec.forwards.length) {
+      const f = rec.forwards[0];
+      return "FORWARDING: The required value of "+f.reg+" is sent directly from "+f.from+" to the "+f.to+
+        " stage instead of waiting for register write-back. Producer: "+f.producer+"  Consumer: "+f.consumer+".";
+    }
+    return "Cycle "+rec.cycle+": Instructions advance through IF, ID, EX, MEM, and WB. No new hazard was detected this cycle.";
+  }
+  gotoCycle(n) {
+    const prog = this.prog, cfg = this.cfg, init = this.init;
+    this.reset(prog, cfg, init);
+    while (this.cycle < n && this.step()) {}
+  }
+}
+
+const cpu = new PipelineCPU();
+let selectedUid = 0;
+let timer = null;
+let assembled = null;
+
+const $ = (id) => document.getElementById(id);
+
+function currentCfg() {
+  return {forwarding: $("cfgFwd").value==="1", hazardDetection: $("cfgHz").value==="1", sharedMemory: $("cfgMem").value==="1"};
+}
+function parseInit() {
+  const init = Array(32).fill(0);
+  const s = $("initRegs").value.trim();
+  if (!s) return init;
+  for (const tok of s.split(/\s+/)) {
+    const [r,v] = tok.split("=");
+    const n = regNum(r), imm = parseImm(v);
+    if (n > 0 && imm != null) init[n] = imm;
+  }
+  return init;
+}
+function loadProgram() {
+  pause();
+  assembled = assemble($("src").value);
+  if (assembled.error) { $("explain").textContent = "Assembler error: " + assembled.error; return; }
+  cpu.reset(assembled, currentCfg(), parseInit());
+  selectedUid = 0;
+  render();
+}
+function pause() { if (timer) { clearInterval(timer); timer = null; } }
+function play() {
+  if (timer) return;
+  const ms = Math.round(900 / +$("speed").value);
+  timer = setInterval(() => { if (!cpu.step()) pause(); render(); }, ms);
+}
+const STAGE_META = [
+  { key: "IF",  title: "Instruction Memory", short: "IM",  regAfter: "IF/ID" },
+  { key: "ID",  title: "Decoder",            short: "ID",  regAfter: "ID/EX" },
+  { key: "EX",  title: "ALU",                short: "EX",  regAfter: "EX/MEM" },
+  { key: "MEM", title: "Data Memory",        short: "MEM", regAfter: "MEM/WB" },
+  { key: "WB",  title: "Register File",      short: "WB",  regAfter: "" }
+];
+
+function escHtml(s) {
+  return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+function isRealNop(inst) {
+  return Boolean(inst && !inst.bubble && inst.a && inst.a.name === "NOP");
+}
+function aluOpSym(a) {
+  if (!a) return "—";
+  switch (a.name) {
+    case "NOP": return "nop";
+    case "ADD": case "ADDI": return "+";
+    case "SUB": return "−";
+    case "AND": case "ANDI": return "&";
+    case "OR": case "ORI": return "|";
+    case "XOR": case "XORI": return "^";
+    case "SLT": return "<";
+    case "LW": case "SW": return "+";
+    case "BEQ": return "=";
+    case "BNE": return "≠";
+    case "BLT": return "<";
+    case "BGE": return "≥";
+    case "JAL": case "J": case "JALR": return "PC+4";
+    default: return a.op || "?";
+  }
+}
+function evalAluDisplay(a, va, vb) {
+  if (!a) return { alu: 0, taken: false, target: 0 };
+  let alu = 0, taken = false, target = ((a.addr || 0) + 4) >>> 0;
+  switch (a.op) {
+    case "ADD": alu = (va + vb) | 0; break;
+    case "SUB": alu = (va - vb) | 0; break;
+    case "AND": alu = va & vb; break;
+    case "OR":  alu = va | vb; break;
+    case "XOR": alu = va ^ vb; break;
+    case "SLT": alu = va < vb ? 1 : 0; break;
+    case "ADDI": alu = (va + a.imm) | 0; break;
+    case "ANDI": alu = va & a.imm; break;
+    case "ORI":  alu = va | a.imm; break;
+    case "XORI": alu = va ^ a.imm; break;
+    case "LW": case "SW": alu = (va + a.imm) | 0; break;
+    case "BEQ": taken = va === vb; alu = (va - vb) | 0; break;
+    case "BNE": taken = va !== vb; alu = (va - vb) | 0; break;
+    case "BLT": taken = va < vb; alu = (va - vb) | 0; break;
+    case "BGE": taken = va >= vb; alu = (va - vb) | 0; break;
+    case "JAL": case "J": taken = true; alu = ((a.addr || 0) + 4) | 0; break;
+    case "JALR": taken = true; alu = ((a.addr || 0) + 4) | 0; break;
+  }
+  if (a.isBranch || a.op === "JAL") target = ((a.addr || 0) + (a.imm || 0)) >>> 0;
+  if (a.op === "JALR") target = ((va + (a.imm || 0)) & ~1) >>> 0;
+  return { alu, taken, target };
+}
+function controlSignals(a) {
+  if (!a) return [];
+  if (a.name === "NOP") return [{ label: "NOP", cls: "nop" }];
+  const s = [];
+  if (a.writesRd && a.rd > 0) s.push({ label: "RegWr", cls: "wr" });
+  if (a.isLoad) s.push({ label: "MemRd", cls: "mem" });
+  if (a.isStore) s.push({ label: "MemWr", cls: "mem" });
+  if (a.isBranch) s.push({ label: "Branch", cls: "ctl" });
+  if (a.isJump) s.push({ label: "Jump", cls: "ctl" });
+  if (["ADDI","ANDI","ORI","XORI","LW","SW","JALR"].includes(a.name)) s.push({ label: "ALUSrc:Imm", cls: "on" });
+  else if (!a.isBranch && !a.isJump) s.push({ label: "ALUSrc:Reg", cls: "" });
+  return s;
+}
+function stageIconSvg(idx, slot, opts) {
+  const active = Boolean(slot && slot.valid && slot.inst && !slot.inst.bubble && !slot.inst.flushed);
+  const bub = Boolean(slot && slot.valid && slot.inst && slot.inst.bubble);
+  const stroke = bub ? "#f59e0b" : (active ? ["#3d8bfd","#6f7cff","#c084fc","#2dd4bf","#4ade80"][idx] : "#475569");
+  const fill = bub ? "none" : (active ? ["rgba(61,139,253,.2)","rgba(111,124,255,.16)","rgba(192,132,252,.22)","rgba(45,212,191,.22)","rgba(74,222,128,.22)"][idx] : "#141a23");
+  const dash = bub ? "stroke-dasharray='3 2'" : "";
+  if (idx === 0) {
+    return `<svg width="64" height="28" viewBox="0 0 64 28" aria-hidden="true">
+      <rect x="14" y="3" width="36" height="22" rx="3" fill="${fill}" stroke="${stroke}" stroke-width="1.5" ${dash}/>
+      <line x1="0" y1="14" x2="14" y2="14" stroke="#64748b" stroke-width="1.5"/>
+      <line x1="50" y1="14" x2="64" y2="14" stroke="${stroke}" stroke-width="1.5"/>
+      <text x="32" y="18" text-anchor="middle" fill="${active?"#dbeafe":"#94a3b8"}" font-size="10" font-family="ui-monospace,monospace" font-weight="700">IM</text>
+    </svg>`;
+  }
+  if (idx === 1) {
+    const readFill = active && opts && opts.hasSrc ? "rgba(111,124,255,.35)" : "transparent";
+    return `<svg width="68" height="28" viewBox="0 0 68 28" aria-hidden="true">
+      <line x1="0" y1="14" x2="16" y2="14" stroke="#64748b" stroke-width="1.5"/>
+      <rect x="16" y="3" width="36" height="22" rx="3" fill="${fill}" stroke="${stroke}" stroke-width="1.5" ${dash}/>
+      <rect x="34" y="3.8" width="17.2" height="20.4" rx="1.5" fill="${readFill}"/>
+      <line x1="34" y1="3" x2="34" y2="25" stroke="${stroke}" stroke-width="1" stroke-opacity=".6"/>
+      <line x1="52" y1="9" x2="68" y2="9" stroke="${stroke}" stroke-width="1.4"/>
+      <line x1="52" y1="19" x2="68" y2="19" stroke="${stroke}" stroke-width="1.4"/>
+      <text x="34" y="17.5" text-anchor="middle" fill="${active?"#e0e7ff":"#94a3b8"}" font-size="9.5" font-family="ui-monospace,monospace" font-weight="700">ID</text>
+    </svg>`;
+  }
+  if (idx === 2) {
+    const sym = opts && opts.opSym ? opts.opSym : "ALU";
+    return `<svg width="70" height="30" viewBox="0 0 70 30" aria-hidden="true">
+      <line x1="0" y1="9" x2="17" y2="9" stroke="${opts&&opts.fwdA?"#22d3ee":"#64748b"}" stroke-width="1.6"/>
+      <line x1="0" y1="21" x2="17" y2="21" stroke="${opts&&opts.fwdB?"#22d3ee":"#64748b"}" stroke-width="1.6"/>
+      <polygon points="17,2 51,9 51,21 17,28 17,19 25,15 17,11" fill="${fill}" stroke="${stroke}" stroke-width="1.5" ${dash}/>
+      <line x1="51" y1="15" x2="70" y2="15" stroke="${stroke}" stroke-width="1.5"/>
+      <text x="36" y="18.5" text-anchor="middle" fill="${active?"#f3e8ff":"#94a3b8"}" font-size="9.5" font-family="ui-monospace,monospace" font-weight="700">${escHtml(sym)}</text>
+    </svg>`;
+  }
+  if (idx === 3) {
+    const memUse = active && opts && opts.isMem;
+    const dmStroke = memUse ? stroke : "#475569";
+    const dmFill = memUse ? fill : "#141a23";
+    return `<svg width="70" height="32" viewBox="0 0 70 32" aria-hidden="true">
+      <line x1="0" y1="12" x2="17" y2="12" stroke="${stroke}" stroke-width="1.5"/>
+      <path d="M8,12 L8,26 L62,26 L62,12" fill="none" stroke="${!memUse&&active?"#5eead4":"#475569"}" stroke-width="${!memUse&&active?"1.8":"1.1"}" stroke-dasharray="${!memUse&&active?"none":"2 2"}"/>
+      <rect x="17" y="3" width="36" height="18" rx="3" fill="${dmFill}" stroke="${dmStroke}" stroke-width="1.5" ${dash}/>
+      <line x1="53" y1="12" x2="70" y2="12" stroke="${stroke}" stroke-width="1.5"/>
+      <text x="35" y="15.5" text-anchor="middle" fill="${memUse?"#ccfbf1":"#94a3b8"}" font-size="9.5" font-family="ui-monospace,monospace" font-weight="700">DM</text>
+    </svg>`;
+  }
+  const writeFill = active && opts && opts.writesRd ? "rgba(74,222,128,.38)" : "transparent";
+  return `<svg width="64" height="28" viewBox="0 0 64 28" aria-hidden="true">
+    <line x1="0" y1="14" x2="14" y2="14" stroke="${active&&opts&&opts.writesRd?"#4ade80":"#64748b"}" stroke-width="1.5"/>
+    <rect x="14" y="3" width="36" height="22" rx="3" fill="${fill}" stroke="${stroke}" stroke-width="1.5" ${dash}/>
+    <rect x="14.8" y="3.8" width="17.2" height="20.4" rx="1.5" fill="${writeFill}"/>
+    <line x1="32" y1="3" x2="32" y2="25" stroke="${stroke}" stroke-width="1" stroke-opacity=".6"/>
+    <text x="32" y="18" text-anchor="middle" fill="${active?"#dcfce7":"#94a3b8"}" font-size="9.5" font-family="ui-monospace,monospace" font-weight="700">RF</text>
+  </svg>`;
+}
+
+function drawLinks(rec) {
+  const svg = $("links");
+  const stagesEl = $("stages");
+  if (!svg || !stagesEl) return;
+  const host = stagesEl.getBoundingClientRect();
+  if (!host.width || !host.height) return;
+  svg.setAttribute("viewBox", "0 0 " + host.width + " " + host.height);
+  let out = `<defs>
+    <marker id="arrowFwd" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#22d3ee"/>
+    </marker>
+    <marker id="arrowHz" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#f59e0b"/>
+    </marker>
+    <marker id="arrowFlush" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#f43f5e"/>
+    </marker>
+    <marker id="arrowStruct" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#fb7185"/>
+    </marker>
+  </defs>`;
+  const edges = [];
+  const seenKeys = new Set();
+  (rec.hazards || []).forEach(h => {
+    if (h.producerUid && h.consumerUid) {
+      const label = (h.kind === "LOAD-USE" ? "LOAD-USE " : "RAW ") + (h.reg || "");
+      const key = "H|" + h.producerUid + "|" + h.consumerUid + "|" + label;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        edges.push({ a: h.producerUid, b: h.consumerUid, color: "#f59e0b", marker: "arrowHz", label, up: true, fast: true });
+      }
+    }
+  });
+  (rec.forwards || []).forEach(f => {
+    if (f.producerUid && f.consumerUid) {
+      const label = "FWD " + (f.reg || "") + "=" + f.value;
+      const key = "F|" + f.producerUid + "|" + f.consumerUid + "|" + label;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        edges.push({ a: f.producerUid, b: f.consumerUid, color: "#22d3ee", marker: "arrowFwd", label, up: false, fast: false });
+      }
+    }
+  });
+  const addArc = (ea, eb, color, marker, label, up, arcOff, fast, idx) => {
+    if (!ea || !eb || ea === eb) return;
+    const ra = ea.getBoundingClientRect(), rb = eb.getBoundingClientRect();
+    const x1 = ra.left + ra.width / 2 - host.left;
+    const x2 = rb.left + rb.width / 2 - host.left;
+    const y1 = up ? ra.top - host.top : ra.bottom - host.top;
+    const y2 = up ? rb.top - host.top : rb.bottom - host.top;
+    const yBase = up ? Math.min(y1, y2) : Math.max(y1, y2);
+    const cy = up
+      ? Math.max(6, yBase - 28 - arcOff)
+      : Math.min(host.height - 6, yBase + 28 + arcOff);
+    const mx = (x1 + x2) / 2;
+    const rawLy = (y1 + y2) / 4 + cy / 2 + (up ? -6 : 6);
+    const ly = Math.max(12, Math.min(host.height - 12, rawLy));
+    const pathId = "lnkPath_" + idx;
+    const d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${mx.toFixed(1)} ${cy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+    out += `<path id="${pathId}" d="${d}" fill="none" stroke="${color}" stroke-width="2.1" stroke-dasharray="6 3" class="${fast?"flow-anim-fast":"flow-anim"}" marker-end="url(#${marker})"/>`;
+    out += `<circle r="3.4" fill="${color}" filter="drop-shadow(0 0 4px ${color})">
+      <animateMotion dur="${fast?"0.95s":"1.2s"}" repeatCount="indefinite"><mpath href="#${pathId}"/></animateMotion>
+    </circle>`;
+    if (label) {
+      const lw = Math.max(78, label.length * 6.2 + 16);
+      const lx = Math.max(lw / 2 + 4, Math.min(host.width - lw / 2 - 4, mx));
+      out += `<g transform="translate(${lx.toFixed(1)},${ly.toFixed(1)})">
+        <rect x="${(-lw / 2).toFixed(1)}" y="-8" width="${lw}" height="15" rx="4" fill="#0e141c" stroke="${color}" stroke-width="1"/>
+        <text x="0" y="2.5" text-anchor="middle" fill="${color}" font-size="8.5" font-family="ui-monospace,monospace" font-weight="700">${escHtml(label)}</text>
+      </g>`;
+    }
+  };
+  let upCount = 0, downCount = 0;
+  edges.forEach((e, idx) => {
+    const ea = stagesEl.querySelector('.card[data-uid="' + e.a + '"]');
+    const eb = stagesEl.querySelector('.card[data-uid="' + e.b + '"]');
+    const off = (e.up ? upCount++ : downCount++) * 20;
+    addArc(ea, eb, e.color, e.marker, e.label, e.up, off, e.fast, idx);
+  });
+  // Flush redirect arc: ALU (EX) -> IM (IF) when a branch/jump flushes
+  if (rec.flush) {
+    const stageCols = stagesEl.querySelectorAll(".stage");
+    const exCol = stageCols[2], imCol = stageCols[0];
+    addArc(exCol, imCol, "#f43f5e", "arrowFlush", "FLUSH → PC 0x" + ((rec.flushInfo.correctPc || 0) >>> 0).toString(16), true, (upCount++) * 20 + 6, true, "flush");
+  }
+  // Structural conflict arc: DM (MEM) <-> IM (IF)
+  if (rec.structuralStall) {
+    const stageCols = stagesEl.querySelectorAll(".stage");
+    const memCol = stageCols[3], imCol = stageCols[0];
+    addArc(memCol, imCol, "#fb7185", "arrowStruct", "STRUCTURAL: SHARED MEM CONFLICT", true, (upCount++) * 20 + 6, true, "struct");
+  }
+  svg.innerHTML = out;
+}
+
+function stageLabel(slot, rec, idx) {
+  if (!slot.valid || !slot.inst) return null;
+  if (slot.inst.bubble) return "BUBBLE";
+  if (slot.inst.flushed) return "FLUSH";
+  if (slot.inst.stalled) return "STALL";
+  if (isRealNop(slot.inst)) return "NOP";
+  return STAGES[idx];
+}
+
+function buildStageDetails(idx, slot, rec, prevRec) {
+  const inst = slot.inst;
+  const a = inst.a || {};
+  const regsBefore = (prevRec && prevRec.regs) ? prevRec.regs : (rec.regs || Array(32).fill(0));
+  const fwdsForInst = (rec.forwards || []).filter(f => f.consumerUid === inst.uid);
+  const hzForInst = (rec.hazards || []).filter(h => h.consumerUid === inst.uid && (h.kind === "RAW" || h.kind === "LOAD-USE"));
+  const iconOpts = {
+    hasSrc: a.rs1 >= 0 || a.rs2 >= 0,
+    opSym: aluOpSym(a),
+    isMem: Boolean(a.isMem),
+    writesRd: Boolean(a.writesRd && a.rd > 0),
+    fwdA: a.rs1 >= 0 && fwdsForInst.some(f => f.reg === "x" + a.rs1),
+    fwdB: a.rs2 >= 0 && fwdsForInst.some(f => f.reg === "x" + a.rs2)
+  };
+  let body = "";
+  let sigs = "";
+  if (idx === 0) {
+    body = `<div class="card-detail">
+      <div class="card-kv"><span>PC</span><span>0x${((a.addr || 0) >>> 0).toString(16)}</span></div>
+      <div class="card-kv"><span>Action</span><span>${inst.status === "held" ? "Fetch held" : (inst.flushed ? "Squashed" : "Fetch word")}</span></div>
+    </div>`;
+    if (isRealNop(inst)) sigs += `<span class="sig nop">NOP instr</span>`;
+    if (inst.status === "held") sigs += `<span class="sig warn">PC HELD</span>`;
+    if (rec.structuralStall) sigs += `<span class="sig bad">MEM BUSY</span>`;
+    if (inst.flushed) sigs += `<span class="sig bad">FLUSHED</span>`;
+  } else if (idx === 1) {
+    const srcParts = [];
+    if (a.rs1 >= 0) srcParts.push(`x${a.rs1}=${regsBefore[a.rs1] | 0}`);
+    if (a.rs2 >= 0) srcParts.push(`x${a.rs2}=${regsBefore[a.rs2] | 0}`);
+    body = `<div class="card-detail">
+      <div class="card-kv"><span>Src</span><span>${srcParts.length ? escHtml(srcParts.join(", ")) : "none"}</span></div>
+      <div class="card-kv"><span>Dest</span><span>${a.rd > 0 ? "x" + a.rd : (a.writesRd ? "x0" : "none")}</span></div>
+      ${a.imm ? `<div class="card-kv"><span>Imm</span><span>${a.imm}</span></div>` : ""}
+    </div>`;
+    controlSignals(a).forEach(sg => { sigs += `<span class="sig ${sg.cls}">${escHtml(sg.label)}</span>`; });
+    hzForInst.forEach(h => { sigs += `<span class="sig warn">${escHtml(h.kind)} ${escHtml(h.reg)}</span>`; });
+    if (inst.stalled) sigs += `<span class="sig warn">STALL</span>`;
+    if (inst.flushed) sigs += `<span class="sig bad">FLUSHED</span>`;
+  } else if (idx === 2) {
+    let va = slot.rs1v | 0, vb = slot.rs2v | 0;
+    fwdsForInst.forEach(f => {
+      if (a.rs1 > 0 && f.reg === "x" + a.rs1) va = f.value | 0;
+      if (a.rs2 > 0 && f.reg === "x" + a.rs2) vb = f.value | 0;
+    });
+    const ev = evalAluDisplay(a, va, vb);
+    if (a.isBranch || a.isJump) {
+      body = `<div class="card-detail">
+        <div class="card-kv"><span>Cmp</span><span>${a.rs1 >= 0 ? `x${a.rs1}=${va}` : ""}${a.rs2 >= 0 ? ` vs x${a.rs2}=${vb}` : ""}</span></div>
+        <div class="card-kv"><span>Target</span><span>0x${ev.target.toString(16)}</span></div>
+      </div>`;
+      sigs += `<span class="sig ctl">Pred: NT</span>`;
+      if (ev.taken) sigs += `<span class="sig bad">TAKEN · FLUSH</span>`;
+      else sigs += `<span class="sig ok">NOT TAKEN</span>`;
+    } else if (a.isMem) {
+      body = `<div class="card-detail">
+        <div class="card-kv"><span>Base</span><span>x${a.rs1}=${va} + ${a.imm}</span></div>
+        <div class="card-kv"><span>Addr</span><span>0x${(ev.alu >>> 0).toString(16)}</span></div>
+      </div>`;
+      sigs += `<span class="sig mem">EFF ADDR</span>`;
+    } else if (isRealNop(inst)) {
+      body = `<div class="card-detail"><div class="card-kv"><span>Op</span><span>addi x0,x0,0</span></div></div>`;
+      sigs += `<span class="sig nop">NOP instr</span>`;
+    } else {
+      const rhs = ["ADDI","ANDI","ORI","XORI"].includes(a.name) ? `${a.imm}` : `x${a.rs2}=${vb}`;
+      body = `<div class="card-detail">
+        <div class="card-kv"><span>Op</span><span>${va} ${escHtml(aluOpSym(a))} ${escHtml(rhs)}</span></div>
+        <div class="card-kv"><span>Result</span><span><b>${ev.alu}</b></span></div>
+      </div>`;
+    }
+    fwdsForInst.forEach(f => { sigs += `<span class="sig fwd">FWD ${escHtml(f.reg)}=${f.value}</span>`; });
+  } else if (idx === 3) {
+    const addrHex = "0x" + ((slot.alu || 0) >>> 0).toString(16);
+    if (a.isLoad) {
+      const loaded = cpu.memRead((slot.alu || 0) >>> 0);
+      body = `<div class="card-detail">
+        <div class="card-kv"><span>Read</span><span>[${addrHex}]</span></div>
+        <div class="card-kv"><span>Data</span><span><b>${loaded}</b></span></div>
+      </div>`;
+      sigs += `<span class="sig mem">MEM READ</span>`;
+    } else if (a.isStore) {
+      let sVal = slot.rs2v | 0;
+      const sf = fwdsForInst.find(f => f.to === "MEM");
+      if (sf) sVal = sf.value | 0;
+      body = `<div class="card-detail">
+        <div class="card-kv"><span>Write</span><span>[${addrHex}]</span></div>
+        <div class="card-kv"><span>Data</span><span><b>${sVal}</b></span></div>
+      </div>`;
+      sigs += `<span class="sig mem">MEM WRITE</span>`;
+      if (sf) sigs += `<span class="sig fwd">FWD ${escHtml(sf.reg)}=${sVal}</span>`;
+    } else {
+      body = `<div class="card-detail">
+        <div class="card-kv"><span>Activity</span><span>Bypass DM</span></div>
+        <div class="card-kv"><span>Pass</span><span>${slot.alu | 0}</span></div>
+      </div>`;
+      sigs += `<span class="sig">BYPASS</span>`;
+    }
+  } else {
+    if (a.writesRd && a.rd > 0) {
+      body = `<div class="card-detail">
+        <div class="card-kv"><span>Dest</span><span><b>x${a.rd}</b></span></div>
+        <div class="card-kv"><span>Value</span><span><b>${slot.wbData | 0}</b></span></div>
+      </div>`;
+      sigs += `<span class="sig wr">WRITE x${a.rd}</span>`;
+    } else {
+      body = `<div class="card-detail">
+        <div class="card-kv"><span>Write</span><span>${isRealNop(inst) ? "none (nop)" : "disabled"}</span></div>
+      </div>`;
+      if (isRealNop(inst)) sigs += `<span class="sig nop">NOP instr</span>`;
+    }
+  }
+  return { iconOpts, body, sigs };
+}
+
+function renderMiniStageSvg(idx, entry, curCycle) {
+  const isCur = entry.cycle === curCycle;
+  const bub = entry.bubble;
+  const fls = entry.flushed;
+  const stl = entry.stalled;
+  const nop = entry.isNop;
+  const a = entry.a || {};
+  const stroke = fls ? "#f43f5e" : (bub || stl ? "#f59e0b" : (isCur ? ["#3d8bfd","#6f7cff","#c084fc","#2dd4bf","#4ade80"][idx] : "#6b7f99"));
+  const baseFill = fls ? "rgba(244,63,94,.2)" : (bub ? "#141a23" : (stl ? "rgba(245,158,11,.16)" : (nop ? "#1b222c" : (isCur ? ["rgba(61,139,253,.26)","rgba(111,124,255,.2)","rgba(192,132,252,.26)","rgba(45,212,191,.24)","rgba(74,222,128,.26)"][idx] : "#1f2937"))));
+  const dash = bub ? "stroke-dasharray='3 2'" : "";
+  const txtColor = fls ? "#fda4af" : (bub || stl ? "#fde68a" : (nop ? "#cbd5e1" : "#e6edf5"));
+  const regSep = (idx < 4) ? `<g>
+      <rect x="96" y="8" width="8" height="42" rx="1.5" fill="${fls?"#3a1520":(stl?"#3a2a10":"#18202c")}" stroke="${fls?"#f43f5e":(stl?"#f59e0b":"#64748b")}" stroke-width="1.2"/>
+      <polygon points="97,49 100,44 103,49" fill="${fls?"#f43f5e":(stl?"#f59e0b":"#94a3b8")}"/>
+    </g>` : "";
+  const leftWire = (idx > 0) ? `<line x1="0" y1="29" x2="20" y2="29" stroke="${fls?"#f43f5e":"#526785"}" stroke-width="1.5"/>` : "";
+  const rightWire = (idx < 4) ? `<line x1="72" y1="29" x2="96" y2="29" stroke="${fls?"#f43f5e":"#526785"}" stroke-width="1.5"/>` : "";
+  const fwdIn = entry.fwdTarget ? "#22d3ee" : "#526785";
+  const fwdOut = entry.fwdSource ? "#22d3ee" : stroke;
+  let shape = "";
+  if (bub) {
+    shape = `${idx > 0 ? `<line x1="0" y1="29" x2="20" y2="29" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3 2"/>` : ""}
+      <rect x="20" y="15" width="52" height="28" rx="4" fill="rgba(245,158,11,.08)" stroke="#f59e0b" stroke-width="1.4" stroke-dasharray="4 2"/>
+      <text x="46" y="32" text-anchor="middle" fill="#fde68a" font-size="8.5" font-family="ui-monospace,monospace" font-weight="700">BUBBLE</text>
+      ${idx < 4 ? `<line x1="72" y1="29" x2="96" y2="29" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3 2"/>` : ""}`;
+  } else if (idx === 0) {
+    const mnem = (a.name || "").toLowerCase();
+    const labelColor = stl ? "#fde68a" : (fls ? "#fda4af" : "#cbd5e1");
+    shape = `<rect x="22" y="14" width="42" height="30" rx="3" fill="${baseFill}" stroke="${stroke}" stroke-width="1.5" ${dash}/>
+      <text x="43" y="33" text-anchor="middle" fill="${txtColor}" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">IM</text>
+      <line x1="64" y1="29" x2="96" y2="29" stroke="${stroke}" stroke-width="1.5"/>
+      <text x="80" y="23" text-anchor="middle" fill="${labelColor}" font-size="8.5" font-family="ui-monospace,monospace" font-weight="600">${escHtml(mnem)}</text>
+      ${stl ? `<text x="43" y="54" text-anchor="middle" fill="#f59e0b" font-size="7.5" font-family="ui-monospace,monospace" font-weight="700">HOLD</text>` : ""}
+      ${fls ? `<text x="43" y="54" text-anchor="middle" fill="#f43f5e" font-size="7.5" font-family="ui-monospace,monospace" font-weight="700">FLUSH</text>` : ""}`;
+  } else if (idx === 1) {
+    const r1 = a.rs1 >= 0 ? "x" + a.rs1 : "";
+    const r2 = a.rs2 >= 0 ? "x" + a.rs2 : "";
+    const readShade = (a.rs1 >= 0 || a.rs2 >= 0) && !fls && !nop ? "rgba(111,124,255,.32)" : "transparent";
+    shape = `${leftWire}
+      <rect x="20" y="14" width="42" height="30" rx="3" fill="${baseFill}" stroke="${stroke}" stroke-width="1.5"/>
+      <rect x="41" y="14.8" width="20.2" height="28.4" rx="1.5" fill="${readShade}"/>
+      <line x1="41" y1="14" x2="41" y2="44" stroke="${stroke}" stroke-width="1" stroke-opacity=".55"/>
+      <text x="41" y="33" text-anchor="middle" fill="${txtColor}" font-size="10" font-family="ui-monospace,monospace" font-weight="700">RF</text>
+      <line x1="62" y1="22" x2="96" y2="22" stroke="${entry.hzReg===r1?"#f59e0b":fwdOut}" stroke-width="1.4"/>
+      <line x1="62" y1="36" x2="96" y2="36" stroke="${entry.hzReg===r2?"#f59e0b":fwdOut}" stroke-width="1.4"/>
+      ${r1 && !nop ? `<text x="79" y="18" text-anchor="middle" fill="${entry.hzReg===r1?"#fde68a":"#cbd5e1"}" font-size="8.2" font-family="ui-monospace,monospace" font-weight="700">${escHtml(r1)}</text>` : ""}
+      ${r2 && !nop ? `<text x="79" y="47" text-anchor="middle" fill="${entry.hzReg===r2?"#fde68a":"#cbd5e1"}" font-size="8.2" font-family="ui-monospace,monospace" font-weight="700">${escHtml(r2)}</text>` : ""}
+      ${stl ? `<text x="41" y="54" text-anchor="middle" fill="#f59e0b" font-size="7.5" font-family="ui-monospace,monospace" font-weight="700">STALL</text>` : ""}
+      ${fls ? `<text x="41" y="54" text-anchor="middle" fill="#f43f5e" font-size="7.5" font-family="ui-monospace,monospace" font-weight="700">FLUSH</text>` : ""}`;
+  } else if (idx === 2) {
+    const sym = nop ? "—" : aluOpSym(a);
+    const ctlTag = entry.branchTag || "";
+    const ctlColor = ctlTag === "TAKEN" ? "#f43f5e" : "#34d399";
+    shape = `<line x1="0" y1="21" x2="26" y2="21" stroke="${fwdIn}" stroke-width="1.5"/>
+      <line x1="0" y1="37" x2="26" y2="37" stroke="${fwdIn}" stroke-width="1.5"/>
+      <polygon points="26,11 66,20 66,38 26,47 26,34 36,29 26,24" fill="${baseFill}" stroke="${entry.fwdTarget?"#22d3ee":stroke}" stroke-width="1.5"/>
+      <text x="48" y="33" text-anchor="middle" fill="${txtColor}" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">${escHtml(sym)}</text>
+      <line x1="66" y1="29" x2="96" y2="29" stroke="${fwdOut}" stroke-width="1.5"/>
+      ${ctlTag ? `<text x="46" y="55" text-anchor="middle" fill="${ctlColor}" font-size="7.4" font-family="ui-monospace,monospace" font-weight="700">${escHtml(ctlTag)}</text>` : ""}`;
+  } else if (idx === 3) {
+    const memUse = Boolean(a.isMem && !nop);
+    const dmStroke = memUse ? stroke : "#475569";
+    const dmFill = memUse ? baseFill : "#141a23";
+    const bypassStroke = !memUse ? (isCur ? "#5eead4" : "#64748b") : "#3b4b63";
+    const destLabel = a.writesRd && a.rd > 0 ? "x" + a.rd : "";
+    shape = `<line x1="0" y1="26" x2="26" y2="26" stroke="${stroke}" stroke-width="1.5"/>
+      <path d="M12,26 L12,46 L80,46 L80,26" fill="none" stroke="${bypassStroke}" stroke-width="${!memUse?"1.6":"1"}" stroke-dasharray="${!memUse?"none":"2 2"}"/>
+      <rect x="26" y="13" width="38" height="26" rx="3" fill="${dmFill}" stroke="${dmStroke}" stroke-width="1.5"/>
+      <text x="45" y="29" text-anchor="middle" fill="${memUse?"#ccfbf1":"#94a3b8"}" font-size="10" font-family="ui-monospace,monospace" font-weight="700">DM</text>
+      <line x1="64" y1="26" x2="96" y2="26" stroke="${fwdOut}" stroke-width="1.5"/>
+      ${destLabel ? `<text x="80" y="19" text-anchor="middle" fill="${entry.fwdSource?"#22d3ee":"#7dd3fc"}" font-size="8.5" font-family="ui-monospace,monospace" font-weight="700">${escHtml(destLabel)}</text>` : ""}
+      ${memUse ? `<text x="45" y="9" text-anchor="middle" fill="#5eead4" font-size="7.2" font-family="ui-monospace,monospace" font-weight="700">${a.isLoad?"RD":"WR"}</text>` : ""}`;
+  } else {
+    const writes = Boolean(a.writesRd && a.rd > 0 && !nop && !fls);
+    const writeShade = writes ? "rgba(74,222,128,.38)" : "transparent";
+    const destLabel = writes ? "x" + a.rd : "";
+    shape = `<line x1="0" y1="26" x2="24" y2="26" stroke="${writes?"#4ade80":"#526785"}" stroke-width="1.5"/>
+      <rect x="24" y="12" width="42" height="30" rx="3" fill="${baseFill}" stroke="${stroke}" stroke-width="1.5"/>
+      <rect x="24.8" y="12.8" width="20.2" height="28.4" rx="1.5" fill="${writeShade}"/>
+      <line x1="45" y1="12" x2="45" y2="42" stroke="${stroke}" stroke-width="1" stroke-opacity=".55"/>
+      <text x="45" y="31" text-anchor="middle" fill="${txtColor}" font-size="10" font-family="ui-monospace,monospace" font-weight="700">RF</text>
+      ${destLabel ? `<text x="12" y="20" text-anchor="middle" fill="#86efac" font-size="8.5" font-family="ui-monospace,monospace" font-weight="700">${escHtml(destLabel)}</text>` : ""}
+      ${writes ? `<text x="45" y="52" text-anchor="middle" fill="#86efac" font-size="7.5" font-family="ui-monospace,monospace">${entry.wbData | 0}</text>` : ""}`;
+  }
+  const rightStub = (idx < 4) ? `<line x1="104" y1="29" x2="112" y2="29" stroke="${fls?"#f43f5e":"#526785"}" stroke-width="1.4"/>` : "";
+  const extraClass = `${isCur ? "is-cur" : ""} ${bub ? "is-bub" : ""} ${fls ? "is-fls" : ""}`;
+  return `<svg width="112" height="58" viewBox="0 0 112 58" class="mini-stage ${extraClass}" data-uid="${entry.uid}" data-stage="${idx}" data-cycle="${entry.cycle}">${shape}${regSep}${rightStub}</svg>`;
+}
+
+function renderPipelineDiagram() {
+  const grid = $("diagramGrid");
+  const svg = $("diagramLinks");
+  const meta = $("diagramMeta");
+  if (!grid || !svg) return;
+  if (!cpu.cycle || cpu.history.length <= 1) {
+    grid.innerHTML = `<div class="diag-empty-msg">Step or play to see staggered instructions flow through IM → ID → ALU → DM → RF across cycles.</div>`;
+    svg.innerHTML = "";
+    if (meta) meta.textContent = "Step or play to view instruction rows";
+    return;
+  }
+  if (meta) meta.textContent = `${cpu.cycle} cycle${cpu.cycle === 1 ? "" : "s"} · click a row to inspect`;
+
+  const rowMap = new Map();
+  const rowOrder = [];
+  const allForwards = [];
+  const allHazards = [];
+
+  for (let c = 1; c < cpu.history.length; c++) {
+    const rec = cpu.history[c];
+    if (!rec || !rec.stages) continue;
+    (rec.forwards || []).forEach(f => allForwards.push({ ...f, cycle: rec.cycle }));
+    (rec.hazards || []).forEach(h => {
+      if ((h.kind === "RAW" || h.kind === "LOAD-USE") && h.producerUid && h.consumerUid) {
+        allHazards.push({ ...h, cycle: rec.cycle });
+      }
+    });
+    for (let sIdx = 0; sIdx < 5; sIdx++) {
+      const slot = rec.stages[sIdx];
+      if (!slot || !slot.valid || !slot.inst) continue;
+      const inst = slot.inst;
+      if (!inst.uid) continue; // skip synthetic held-fetch clones
+      if (!rowMap.has(inst.uid)) {
+        rowMap.set(inst.uid, {
+          uid: inst.uid,
+          number: inst.number || 0,
+          a: inst.a || { text: "bubble", name: "BUBBLE" },
+          bubble: Boolean(inst.bubble),
+          isNop: isRealNop(inst),
+          flushed: false,
+          stalledEver: false,
+          cells: {}
+        });
+        rowOrder.push(inst.uid);
+      }
+      const row = rowMap.get(inst.uid);
+      if (inst.flushed) row.flushed = true;
+      if (inst.stalled) row.stalledEver = true;
+      const fwSrc = (rec.forwards || []).some(f => f.producerUid === inst.uid);
+      const fwTgt = (rec.forwards || []).some(f => f.consumerUid === inst.uid);
+      const hz = (rec.hazards || []).find(h => h.consumerUid === inst.uid && (h.kind === "RAW" || h.kind === "LOAD-USE"));
+      let branchTag = "";
+      if (sIdx === 2 && !inst.bubble && (inst.a.isBranch || inst.a.isJump)) {
+        const ctl = (rec.hazards || []).find(h => h.kind === "CONTROL" && h.producerUid === inst.uid);
+        if (ctl) branchTag = rec.flush ? "TAKEN" : "NT OK";
+      }
+      row.cells[rec.cycle] = {
+        uid: inst.uid,
+        cycle: rec.cycle,
+        stageIdx: sIdx,
+        a: inst.a,
+        bubble: Boolean(inst.bubble),
+        isNop: isRealNop(inst),
+        flushed: Boolean(inst.flushed),
+        stalled: Boolean(inst.stalled),
+        wbData: slot.wbData | 0,
+        fwdSource: fwSrc,
+        fwdTarget: fwTgt,
+        hzReg: hz ? hz.reg : "",
+        branchTag
+      };
+    }
+  }
+
+  let html = `<div class="diag-header"><div class="diag-label-col">Instruction</div>`;
+  for (let c = 1; c <= cpu.cycle; c++) {
+    html += `<div class="diag-hdr-cell${c === cpu.cycle ? " cur" : ""}">C${c}</div>`;
+  }
+  html += `</div>`;
+
+  for (const uid of rowOrder) {
+    const r = rowMap.get(uid);
+    const rowCls = "diag-row" +
+      (uid === selectedUid ? " selected" : "") +
+      (r.bubble ? " is-bubble-row" : "") +
+      (r.isNop ? " is-nop-row" : "") +
+      (r.flushed ? " is-flushed-row" : "");
+    let badge = "";
+    if (r.bubble) badge = `<span class="diag-badge bub">bub</span>`;
+    else if (r.flushed) badge = `<span class="diag-badge fls">fls</span>`;
+    else if (r.isNop) badge = `<span class="diag-badge nop">nop</span>`;
+    else if (r.stalledEver) badge = `<span class="diag-badge stl">stl</span>`;
+    const lblText = r.bubble ? "pipeline bubble" : escHtml(r.a.text);
+    const numTxt = r.bubble ? "·" : ("#" + r.number);
+    html += `<div class="${rowCls}" data-uid="${uid}">`;
+    html += `<div class="diag-label-col" title="${lblText}"><span class="diag-row-num">${numTxt}</span><span class="diag-asm">${lblText}</span>${badge}</div>`;
+    for (let c = 1; c <= cpu.cycle; c++) {
+      const entry = r.cells[c];
+      html += `<div class="diag-cell${c === cpu.cycle ? " cur" : ""}">${entry ? renderMiniStageSvg(entry.stageIdx, entry, cpu.cycle) : ""}</div>`;
+    }
+    html += `</div>`;
+  }
+  grid.innerHTML = html;
+
+  grid.querySelectorAll(".diag-row").forEach(el => {
+    const id = +el.dataset.uid;
+    el.onclick = () => {
+      if (cpu.live[id] && !cpu.live[id].bubble) { selectedUid = id; render(); }
+    };
+  });
+
+  // Draw animated forwarding & RAW hazard arrows across rows (reference-style)
+  requestAnimationFrame(() => drawDiagramLinks(allForwards, allHazards));
+}
+
+function drawDiagramLinks(forwards, hazards) {
+  const svg = $("diagramLinks");
+  const canvas = $("diagramCanvas");
+  if (!svg || !canvas) return;
+  const w = canvas.scrollWidth, h = canvas.scrollHeight;
+  svg.setAttribute("width", w);
+  svg.setAttribute("height", h);
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  const host = canvas.getBoundingClientRect();
+  let out = `<defs>
+    <marker id="diagArrowFwd" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0,1 L9,5 L0,9 z" fill="#22d3ee"/>
+    </marker>
+    <marker id="diagArrowHz" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+      <path d="M0,1 L9,5 L0,9 z" fill="#f59e0b"/>
+    </marker>
+  </defs>`;
+  const stageAnchorX = (sIdx, side) => {
+    if (sIdx === 2) return side === "src" ? 72 : 34;
+    if (sIdx === 3) return side === "src" ? 76 : 44;
+    if (sIdx === 4) return side === "src" ? 45 : 30;
+    if (sIdx === 1) return side === "src" ? 58 : 42;
+    return 48;
+  };
+  const findSvg = (uid, cycle) => canvas.querySelector(`svg.mini-stage[data-uid="${uid}"][data-cycle="${cycle}"]`);
+  let edgeSeq = 0;
+  const drawEdge = (srcEl, dstEl, color, marker, label, dashed) => {
+    if (!srcEl || !dstEl || srcEl === dstEl) return;
+    const ra = srcEl.getBoundingClientRect(), rb = dstEl.getBoundingClientRect();
+    const sIdx = +srcEl.dataset.stage, dIdx = +dstEl.dataset.stage;
+    const x1 = ra.left - host.left + stageAnchorX(sIdx, "src");
+    const y1 = ra.top - host.top + 38;
+    const x2 = rb.left - host.left + stageAnchorX(dIdx, "dst");
+    const y2 = rb.top - host.top + 14;
+    const midY = y1 + (y2 - y1) * 0.5;
+    const pathD = Math.abs(x1 - x2) < 4
+      ? `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`
+      : `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x1.toFixed(1)} ${midY.toFixed(1)} L ${x2.toFixed(1)} ${midY.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+    const pid = "dEdge_" + (++edgeSeq);
+    out += `<path id="${pid}" d="${pathD}" fill="none" stroke="${color}" stroke-width="${dashed?"1.6":"2"}" stroke-dasharray="${dashed?"4 3":"5 3"}" class="${dashed?"flow-anim-fast":"flow-anim"}" marker-end="url(#${marker})"/>`;
+    out += `<circle r="2.7" fill="${color}"><animateMotion dur="${dashed?"1s":"1.3s"}" repeatCount="indefinite"><mpath href="#${pid}"/></animateMotion></circle>`;
+    if (label) {
+      const lx = (x1 + x2) / 2;
+      const ly = midY;
+      out += `<g transform="translate(${lx.toFixed(1)},${ly.toFixed(1)})">
+        <rect x="-22" y="-7" width="44" height="13" rx="3" fill="#0d131b" stroke="${color}" stroke-width="0.9"/>
+        <text x="0" y="2.5" text-anchor="middle" fill="${color}" font-size="7.8" font-family="ui-monospace,monospace" font-weight="700">${escHtml(label)}</text>
+      </g>`;
+    }
+  };
+  (forwards || []).forEach(f => {
+    drawEdge(findSvg(f.producerUid, f.cycle), findSvg(f.consumerUid, f.cycle), "#22d3ee", "diagArrowFwd", f.reg, false);
+  });
+  (hazards || []).forEach(h => {
+    drawEdge(findSvg(h.producerUid, h.cycle), findSvg(h.consumerUid, h.cycle), "#f59e0b", "diagArrowHz", h.reg + "!", true);
+  });
+  svg.innerHTML = out;
+}
+
+function render() {
+  const rec = cpu.history[cpu.history.length - 1] || cpu.snapshot(cpu.explain);
+  const prevRec = cpu.history.length >= 2 ? cpu.history[cpu.history.length - 2] : null;
+  $("cycleNum").textContent = cpu.cycle;
+  $("explain").textContent = cpu.explain;
+  if ($("datapathMeta")) {
+    $("datapathMeta").textContent = "Cycle " + cpu.cycle + " · PC 0x" + (cpu.pc >>> 0).toString(16);
+  }
+
+  const stages = $("stages");
+  stages.innerHTML = "<svg id='links' aria-hidden='true'></svg>";
+  const fwdUids = new Set((rec.forwards || []).flatMap(f => [f.producerUid, f.consumerUid]));
+  const hzUids = new Set((rec.hazards || []).filter(h => h.kind === "RAW" || h.kind === "LOAD-USE").flatMap(h => [h.consumerUid]));
+  const ctlUids = new Map();
+  (rec.hazards || []).filter(h => h.kind === "CONTROL" && h.producerUid).forEach(h => {
+    ctlUids.set(h.producerUid, rec.flush ? "miss" : "ok");
+  });
+
+  for (let i = 0; i < 5; i++) {
+    const meta = STAGE_META[i];
+    const slot = rec.stages ? rec.stages[i] : emptySlot();
+    const hasSlot = Boolean(slot && slot.valid && slot.inst);
+    const inst = hasSlot ? slot.inst : null;
+    const isBub = Boolean(inst && inst.bubble);
+    const isNop = Boolean(inst && isRealNop(inst));
+    const isStl = Boolean(inst && inst.stalled);
+    const isFls = Boolean(inst && inst.flushed);
+    const isFwd = Boolean(inst && fwdUids.has(inst.uid));
+    const isHz = Boolean(inst && hzUids.has(inst.uid));
+    const isStruct = Boolean(rec.structuralStall && (i === 0 || i === 3));
+    const ctlState = (i === 2 && inst && ctlUids.get(inst.uid)) || "";
+
+    const col = document.createElement("div");
+    col.className = "stage " + meta.key +
+      (hasSlot && !isBub ? " active" : "") +
+      (isStl ? " has-stall" : "") +
+      (isHz && !isStl ? " has-hz" : "") +
+      (isStruct ? " has-struct" : "") +
+      (isFls ? " has-flush" : "") +
+      (isFwd ? " has-fwd" : "");
+
+    const head = `<div class="stage-head"><h3>${meta.title}</h3><span class="stage-tag">${meta.short}</span></div>`;
+    if (hasSlot) {
+      const card = document.createElement("div");
+      card.className = "card" +
+        (isBub ? " bubble" : "") +
+        (isNop ? " is-nop" : "") +
+        (isStl ? " stall" : "") +
+        (isFls ? " flush" : "") +
+        (isStruct ? " struct-hit" : "") +
+        (ctlState === "miss" ? " branch-miss" : (ctlState === "ok" ? " branch-ok" : "")) +
+        (inst.status === "held" ? " held" : "") +
+        (isFwd ? " fwd" : "") +
+        (!isBub && inst.uid && inst.uid === selectedUid ? " selected" : "");
+
+      if (isBub) {
+        col.innerHTML = head + `<div class="stage-icon-row">${stageIconSvg(i, slot, null)}</div>`;
+        card.innerHTML = `<div class="n"><span>inserted slot</span><span>BUBBLE</span></div>
+          <div class="asm">PIPELINE BUBBLE</div>
+          <div class="card-detail">No-op injected by hazard/structural stall (not an assembly NOP).</div>
+          <div class="sig-row"><span class="sig warn">STALL BUBBLE</span></div>`;
+      } else {
+        const det = buildStageDetails(i, slot, rec, prevRec);
+        col.innerHTML = head + `<div class="stage-icon-row">${stageIconSvg(i, slot, det.iconOpts)}</div>`;
+        card.innerHTML = `<div class="n"><span>#${inst.number || "–"} · ${stageLabel(slot, rec, i) || meta.key}</span><span>0x${((inst.a.addr || 0) >>> 0).toString(16)}</span></div>
+          <div class="asm">${escHtml(inst.a.text)}</div>
+          ${det.body}
+          ${det.sigs ? `<div class="sig-row">${det.sigs}</div>` : ""}`;
+        if (inst.uid) {
+          card.dataset.uid = String(inst.uid);
+          card.onclick = () => { selectedUid = inst.uid; render(); };
+        }
+      }
+      col.appendChild(card);
+    } else {
+      col.innerHTML = head + `<div class="stage-icon-row">${stageIconSvg(i, null, null)}</div><div class="stage-idle">idle</div>`;
+    }
+    stages.appendChild(col);
+
+    // Pipeline register separator between stages
+    if (meta.regAfter) {
+      const sep = document.createElement("div");
+      sep.className = "stage-wire-sep";
+      const regCls = "pipe-reg" +
+        (rec.flush && i <= 1 ? " flushed" : "") +
+        (rec.dataStall && i === 0 ? " stalled" : "");
+      sep.innerHTML = `<div class="${regCls}" title="Pipeline register ${meta.regAfter}"><span class="reg-lbl">${meta.regAfter}</span></div>`;
+      stages.appendChild(sep);
+    }
+  }
+
+  const setBanner = (id, base, show, text) => {
+    const el = $(id);
+    if (!el) return;
+    el.className = "banner " + base + (show ? " show" : "");
+    el.textContent = show ? text : "";
+    if (show) { el.style.animation = "none"; void el.offsetWidth; el.style.animation = ""; }
+  };
+  setBanner("stallBanner", "stall", rec.dataStall, "STALL: the instruction in Decoder (ID) is frozen. A pipeline bubble is inserted into ALU (EX). The next fetch in IM is held.");
+  setBanner("flushBanner", "flush", rec.flush, "FLUSH: branch mispredicted (predicted not taken). Wrong-path instructions invalidated. Correct PC = 0x" + (rec.flushInfo.correctPc >>> 0).toString(16));
+  setBanner("structBanner", "struct", rec.structuralStall, "RESOURCE CONFLICT: shared memory is busy with a load/store, so Instruction Memory (IM) fetch cannot proceed.");
+  $("fwdLine").textContent = (rec.forwards || []).map(f => "FORWARD " + f.reg + " = " + f.value + "   " + f.from + " → " + f.to + "   " + f.producer + " ⇒ " + f.consumer).join("\n");
+  requestAnimationFrame(() => drawLinks(rec));
+  renderPipelineDiagram();
+
+  const hz = $("hazards");
+  if (!rec.hazards || !rec.hazards.length) hz.innerHTML = "<span class='muted'>No hazard in the current cycle.</span>";
+  else hz.innerHTML = rec.hazards.map(h => "<div style='margin-bottom:8px'><b>" + h.kind + "</b> · stage " + h.stage + "<br>" + (h.explain || "") + "</div>").join("");
+
+  renderInspector();
+  renderStats();
+  renderTable();
+}
+
+function renderInspector() {
+  const box = $("inspector");
+  const d = cpu.live[selectedUid];
+  if (!d) { box.className = "muted"; box.textContent = "Click an instruction in the pipeline or table."; return; }
+  const rec = cpu.history[cpu.history.length-1];
+  let stage = "not in pipeline";
+  if (rec && rec.stages) rec.stages.forEach((s,i) => { if (s.valid && s.inst && s.inst.uid === d.uid) stage = STAGES[i]; });
+  let plain = "This instruction is moving through the five pipeline stages.";
+  if (d.flushed) plain = "This instruction was fetched from the wrong path after a branch prediction miss, so the processor cancelled it.";
+  else if (d.status === "retired") plain = "This instruction has finished write-back and left the pipeline.";
+  else if (d.stalled) plain = "This instruction is waiting because a value it needs is not ready yet.";
+  box.className = "";
+  box.innerHTML = "<div class='kv'>"+
+    "<span>Assembly</span><span>"+d.a.text+"</span>"+
+    "<span>Number</span><span>"+d.number+"</span>"+
+    "<span>Address</span><span>0x"+d.a.addr.toString(16)+"</span>"+
+    "<span>Opcode</span><span>"+d.a.name+"</span>"+
+    "<span>Sources</span><span>"+([d.a.rs1,d.a.rs2].filter(x=>x>=0).map(x=>"x"+x).join(", ")||"none")+"</span>"+
+    "<span>Destination</span><span>"+(d.a.rd>0?"x"+d.a.rd:"none")+"</span>"+
+    "<span>Stage</span><span>"+stage+"</span>"+
+    "<span>Cycle</span><span>"+cpu.cycle+"</span>"+
+    "<span>Status</span><span>"+d.status+"</span>"+
+    "<span>Flushed</span><span>"+(d.flushed?"yes":"no")+"</span>"+
+    "</div><div>"+plain+"</div>"+
+    "<div class='muted' style='margin-top:6px'>Hazards<br>"+(d.hazards.length?d.hazards.map(h=>"• "+h).join("<br>"):"none")+"</div>"+
+    "<div class='muted'>Forwarding<br>"+(d.forwards.length?d.forwards.map(h=>"• "+h).join("<br>"):"none")+"</div>"+
+    "<div class='muted'>Stall history<br>"+(d.stallReasons.length?d.stallReasons.map(h=>"• "+h).join("<br>"):"never stalled")+"</div>";
+}
+
+function renderStats() {
+  const s = cpu.stats;
+  const cpi = s.retired ? (s.cycles / s.retired) : 0;
+  const items = [
+    ["Instructions", s.instructions], ["Cycles", s.cycles], ["Stalls", s.stalls],
+    ["Data hazards", s.dataHazards], ["Structural", s.structuralHazards], ["Control", s.controlHazards],
+    ["Predictions", s.predictions], ["Correct", s.correctPred], ["Incorrect", s.incorrectPred],
+    ["Flushes", s.flushes], ["Forwards", s.forwards], ["CPI", cpi.toFixed(2)]
+  ];
+  $("stats").innerHTML = items.map(([k,v]) => "<div class='stat'><span class='muted'>"+k+"</span><b>"+v+"</b></div>").join("");
+}
+
+function renderTable() {
+  const names = {}, order = [];
+  for (const rec of cpu.history) {
+    if (!rec.cycle || !rec.stages) continue;
+    for (const s of rec.stages) {
+      if (s.valid && s.inst && !s.inst.bubble && s.inst.uid && !names[s.inst.uid]) {
+        names[s.inst.uid] = s.inst; order.push(s.inst.uid);
+      }
+    }
+  }
+  let html = "<tr><th>Instruction</th>";
+  for (let c = 1; c <= cpu.cycle; c++) html += "<th>C"+c+"</th>";
+  html += "</tr>";
+  for (const uid of order) {
+    const inst = names[uid];
+    html += "<tr><td class='name' data-uid='"+uid+"'>#"+inst.number+" "+inst.a.text+"</td>";
+    for (let c = 1; c <= cpu.cycle; c++) {
+      const rec = cpu.history[c];
+      let cell = "", cls = "";
+      if (rec && rec.stages) {
+        rec.stages.forEach((s,i) => {
+          if (s.valid && s.inst && s.inst.uid === uid) {
+            if (s.inst.flushed) { cell = "FLUSH"; cls = "FLUSH"; }
+            else if (s.inst.stalled) { cell = "STALL"; cls = "STALL"; }
+            else { cell = STAGES[i]; cls = STAGES[i]; }
+            if ((rec.forwards||[]).some(f => f.consumerUid===uid || f.producerUid===uid)) cls += " FWD";
+          }
+        });
+      }
+      html += "<td class='"+cls+"'>"+cell+"</td>";
+    }
+    html += "</tr>";
+  }
+  $("table").innerHTML = html;
+  $("table").querySelectorAll("td.name").forEach(td => td.onclick = () => { selectedUid = +td.dataset.uid; render(); });
+}
+
+function compareForwarding() {
+  if (!assembled || assembled.error) return;
+  const init = parseInit();
+  const run = (fwd) => {
+    const c = new PipelineCPU();
+    c.reset(assembled, {...currentCfg(), forwarding:fwd}, init);
+    let guard = 0;
+    while (c.step() && ++guard < 5000) {}
+    return c.stats;
+  };
+  const off = run(false), on = run(true);
+  const cpi = (s) => s.retired ? (s.cycles/s.retired).toFixed(2) : "–";
+  $("compareOut").innerHTML = "Same program, cycle-accurate rerun.<br>Forwarding off: "+off.cycles+" cycles, "+off.stalls+" stalls, "+off.bubbles+" bubbles, "+off.forwards+" forwards, CPI "+cpi(off)+
+    "<br>Forwarding on: "+on.cycles+" cycles, "+on.stalls+" stalls, "+on.bubbles+" bubbles, "+on.forwards+" forwards, CPI "+cpi(on)+
+    "<br>A load-use hazard can still stall once with forwarding, because load data is ready only after MEM.";
+}
+
+$("src").value = DEFAULT_PROGRAM;
+$("btnAssemble").onclick = loadProgram;
+$("btnReset").onclick = () => { pause(); if (assembled) cpu.reset(assembled, currentCfg(), parseInit()); render(); };
+$("btnStep").onclick = () => { pause(); cpu.step(); render(); };
+$("btnPrev").onclick = () => { pause(); cpu.gotoCycle(Math.max(0, cpu.cycle-1)); render(); };
+$("btnPlay").onclick = play;
+$("btnPause").onclick = pause;
+$("btnCompare").onclick = compareForwarding;
+["cfgFwd","cfgHz","cfgMem"].forEach(id => $(id).onchange = () => { if (assembled) { pause(); cpu.reset(assembled, currentCfg(), parseInit()); render(); } });
+$("speed").oninput = () => { if (timer) { pause(); play(); } };
+
+function drawCurrentLinks() {
+  const rec = cpu.history[cpu.history.length - 1];
+  if (rec) drawLinks(rec);
+  const allF = [], allH = [];
+  for (let c = 1; c < cpu.history.length; c++) {
+    const r = cpu.history[c];
+    if (!r) continue;
+    (r.forwards || []).forEach(f => allF.push({ ...f, cycle: r.cycle }));
+    (r.hazards || []).forEach(h => {
+      if ((h.kind === "RAW" || h.kind === "LOAD-USE") && h.producerUid && h.consumerUid) allH.push({ ...h, cycle: r.cycle });
+    });
+  }
+  drawDiagramLinks(allF, allH);
+}
+
+(function initBottomPanel() {
+  const panel = $("bottomPanel");
+  const resizer = $("bottomResizer");
+  const head = $("bottomHead");
+  const corner = $("bottomCorner");
+  const toggleBtn = $("btnToggleDock");
+  let dockedHeight = 240;
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(Math.max(lo, hi), v));
+
+  function clampFloating() {
+    if (!panel.classList.contains("floating")) return;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const w = clamp(panel.offsetWidth, 280, vw - 16);
+    const h = clamp(panel.offsetHeight, 130, vh - 16);
+    const l = clamp(parseFloat(panel.style.left) || 8, 8, vw - w - 8);
+    const t = clamp(parseFloat(panel.style.top) || 8, 8, vh - h - 8);
+    panel.style.width = w + "px";
+    panel.style.height = h + "px";
+    panel.style.left = l + "px";
+    panel.style.top = t + "px";
+  }
+
+  function setFloating(on, rect) {
+    if (on) {
+      if (!panel.classList.contains("floating")) {
+        const r = rect || panel.getBoundingClientRect();
+        dockedHeight = Math.round(r.height) || dockedHeight;
+        const vw = window.innerWidth, vh = window.innerHeight;
+        const w = rect ? clamp(r.width, 280, vw - 16) : Math.min(vw - 32, 960);
+        const h = rect ? clamp(r.height, 130, vh - 16) : clamp(Math.round(vh * 0.44), 220, 380);
+        const l = rect ? clamp(r.left, 8, vw - w - 8) : Math.round((vw - w) / 2);
+        const t = rect ? clamp(r.top, 8, vh - h - 8) : Math.round((vh - h) / 2);
+        panel.classList.add("floating");
+        panel.style.width = w + "px";
+        panel.style.height = h + "px";
+        panel.style.left = l + "px";
+        panel.style.top = t + "px";
+        toggleBtn.textContent = "Dock";
+        requestAnimationFrame(drawCurrentLinks);
+      }
+    } else {
+      panel.classList.remove("floating");
+      panel.style.left = "";
+      panel.style.top = "";
+      panel.style.width = "";
+      panel.style.height = clamp(dockedHeight, 110, Math.round(window.innerHeight * 0.82)) + "px";
+      toggleBtn.textContent = "Pop out";
+      requestAnimationFrame(drawCurrentLinks);
+    }
+  }
+
+  toggleBtn.addEventListener("click", () => {
+    setFloating(!panel.classList.contains("floating"));
+  });
+
+  // Top edge height resize (when docked)
+  resizer.addEventListener("pointerdown", (e) => {
+    if (panel.classList.contains("floating")) return;
+    e.preventDefault();
+    resizer.setPointerCapture(e.pointerId);
+    resizer.classList.add("active");
+    const startY = e.clientY;
+    const startH = panel.getBoundingClientRect().height;
+    const onMove = (ev) => {
+      const h = clamp(startH + (startY - ev.clientY), 110, Math.round(window.innerHeight * 0.82));
+      dockedHeight = h;
+      panel.style.height = h + "px";
+      drawCurrentLinks();
+    };
+    const onUp = () => {
+      resizer.classList.remove("active");
+      resizer.removeEventListener("pointermove", onMove);
+      resizer.removeEventListener("pointerup", onUp);
+      resizer.removeEventListener("pointercancel", onUp);
+      drawCurrentLinks();
+    };
+    resizer.addEventListener("pointermove", onMove);
+    resizer.addEventListener("pointerup", onUp);
+    resizer.addEventListener("pointercancel", onUp);
+  });
+
+  // Drag header to undock & move anywhere
+  head.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button")) return;
+    e.preventDefault();
+    head.setPointerCapture(e.pointerId);
+    const startX = e.clientX, startY = e.clientY;
+    let isFloating = panel.classList.contains("floating");
+    let origRect = panel.getBoundingClientRect();
+    let offsetX = startX - origRect.left;
+    let offsetY = startY - origRect.top;
+
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!isFloating) {
+        if (Math.hypot(dx, dy) < 5) return;
+        setFloating(true, origRect);
+        isFloating = true;
+        const r = panel.getBoundingClientRect();
+        offsetX = startX - r.left;
+        offsetY = startY - r.top;
+      }
+      const w = panel.offsetWidth, h = panel.offsetHeight;
+      const l = clamp(ev.clientX - offsetX, 8, window.innerWidth - w - 8);
+      const t = clamp(ev.clientY - offsetY, 8, window.innerHeight - h - 8);
+      panel.style.left = l + "px";
+      panel.style.top = t + "px";
+    };
+    const onUp = () => {
+      head.removeEventListener("pointermove", onMove);
+      head.removeEventListener("pointerup", onUp);
+      head.removeEventListener("pointercancel", onUp);
+    };
+    head.addEventListener("pointermove", onMove);
+    head.addEventListener("pointerup", onUp);
+    head.addEventListener("pointercancel", onUp);
+  });
+
+  // Corner resize (when floating)
+  corner.addEventListener("pointerdown", (e) => {
+    if (!panel.classList.contains("floating")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    corner.setPointerCapture(e.pointerId);
+    const startX = e.clientX, startY = e.clientY;
+    const r = panel.getBoundingClientRect();
+    const startW = r.width, startH = r.height;
+    const maxW = window.innerWidth - r.left - 8;
+    const maxH = window.innerHeight - r.top - 8;
+
+    const onMove = (ev) => {
+      panel.style.width = clamp(startW + (ev.clientX - startX), 280, maxW) + "px";
+      panel.style.height = clamp(startH + (ev.clientY - startY), 130, maxH) + "px";
+    };
+    const onUp = () => {
+      corner.removeEventListener("pointermove", onMove);
+      corner.removeEventListener("pointerup", onUp);
+      corner.removeEventListener("pointercancel", onUp);
+    };
+    corner.addEventListener("pointermove", onMove);
+    corner.addEventListener("pointerup", onUp);
+    corner.addEventListener("pointercancel", onUp);
+  });
+
+  window.addEventListener("resize", () => {
+    clampFloating();
+    drawCurrentLinks();
+  });
+})();
+
+loadProgram();
+</script>
+</body>
+</html>
